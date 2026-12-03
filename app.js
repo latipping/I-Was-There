@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.9', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.1.10', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -383,7 +383,7 @@ function renderResearch(){
  panel.onclick=ev=>{
   const choice=ev.target.closest('[data-candidate]');
   if(!choice||researchJob!==job)return;
-  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources,panel.querySelector('[data-replace-research]').checked);
+  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources);
  };
 }
 function researchError(job,err){
@@ -431,7 +431,7 @@ function openaiLookup(){
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
     model,
-    instructions:matchPrompt+' Search the web for reliable sources before suggesting match details.',
+    instructions:matchPrompt+' Search the web for reliable sources before suggesting match details. Return at most five matches, most likely first.',
     input:'Find the exact fixture for: '+matchQuery(e),
     tools:[{type:'web_search'}],tool_choice:'required',include:['web_search_call.action.sources'],
     max_output_tokens:4096,store:false
@@ -474,8 +474,8 @@ function openaiLookup(){
    }
   }
   return {
-   items:result.matches.filter(match=>match&&typeof match==='object'&&!Array.isArray(match)).slice(0,12),
-   sources:[...sources.values()],
+   items:result.matches.filter(match=>match&&typeof match==='object'&&!Array.isArray(match)).slice(0,5),
+   sources:[...sources.values()].slice(0,5),
    label:sources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
   };
  });
@@ -483,9 +483,40 @@ function openaiLookup(){
 function showCandidates(job,{items,sources,label}){
  job.items=items;
  job.sources=sources;
- job.html=`<h3 role="status">${esc(label)}</h3>${items.length?`<p class="muted">Check the date, venue and result against the source.</p><label class="check"><input type="checkbox" data-replace-research> Replace existing details</label>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Use these details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}${sources.length?`<h3>Search references</h3><ul class="links">${sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:''}`;
+ job.html=`<h3 role="status">${esc(label)}</h3>${items.length?`<p class="muted">Check the source before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}${sources.length?`<h3>Search references</h3><ul class="links">${sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:''}`;
 }
-function applyCandidate(m,sources,replace){let e=draft;function put(k,v){if(v&&(replace||!e[k]))e[k]=v}if(typeof m.sport==='string'&&state.sports.some(s=>s.name===m.sport)&&m.sport!==e.sport&&replace){e.sport=m.sport;e.home='';e.away='';e.competition='';}if(typeof m.date==='string'&&dateValid(m.date))put('date',m.date);if(typeof m.title==='string')put('title',m.title);if(typeof m.home==='string'&&m.home&&(replace||!e.home))e.home=ensureReference('teams',e.sport,m.home);if(typeof m.away==='string'&&m.away&&(replace||!e.away))e.away=ensureReference('teams',e.sport,m.away);if(typeof m.competition==='string'&&m.competition&&(replace||!e.competition))e.competition=ensureReference('competitions',e.sport,m.competition);if(typeof m.ground==='string'&&m.ground&&(replace||!e.venue))e.venue=ensureReference('grounds',e.sport,m.ground,{city:typeof m.town==='string'?m.town:'',lat:null,lon:null});if(typeof m.result==='string')put('result',m.result);if(typeof m.goalscorers==='string'&&m.goalscorers&&(replace||!e.fields.Goalscorers))e.fields.Goalscorers=m.goalscorers;if(typeof m.attendance==='string'&&m.attendance&&(replace||!e.fields['Attendance figure']))e.fields['Attendance figure']=m.attendance;for(const v of sources)if(!e.sources.some(x=>x.url===v.url))e.sources.push({id:uid(),title:v.title,url:v.url});dirty=true;researchJob.items=null;researchJob.sources=null;researchJob.html='<p class="muted" role="status">Details added to the form. Review them before saving.</p>';edit();}
+function applyCandidate(match,sources){
+ const e=draft;
+ const text=key=>typeof match[key]==='string'?match[key].trim():'';
+ const sport=text('sport');
+ if(sport!==e.sport&&state.sports.some(s=>s.name===sport)){
+  e.sport=sport;e.home='';e.away='';e.competition='';e.participants=[];
+ }
+ const date=parseDateEntry(text('date'));
+ if(date&&dateValid(date))e.date=date;
+ for(const field of ['title','result']){
+  const value=text(field);
+  if(value)e[field]=value;
+ }
+ for(const [field,kind] of [['home','teams'],['away','teams'],['competition','competitions']]){
+  const value=text(field);
+  if(value)e[field]=ensureReference(kind,e.sport,value);
+ }
+ const ground=text('ground');
+ if(ground)e.venue=ensureReference('grounds',e.sport,ground,{city:text('town'),lat:null,lon:null});
+ for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
+  const value=text(key);
+  if(value)e.fields[field]=value;
+ }
+ for(const source of sources)if(!e.sources.some(existing=>existing.url===source.url)){
+  e.sources.push({id:uid(),title:source.title,url:source.url});
+ }
+ dirty=true;
+ researchJob.items=null;
+ researchJob.sources=null;
+ researchJob.html='<p class="muted" role="status">Match details updated. Review them before saving.</p>';
+ edit();
+}
 async function footballGet(path,params){if(config.useWorker)return requestWorker('football',{path,params});if(!footballKey)throw Error('Add an API-Football key in Settings.');let u='https://v3.football.api-sports.io/'+path+'?'+new URLSearchParams(params);let r=await fetch(u,{headers:{'x-apisports-key':footballKey}});let data=await r.json();if(!r.ok||data.errors&&Object.keys(data.errors).length)throw Error(JSON.stringify(data.errors||data.message||r.status));return data}
 function footballLookup(){
  return runResearch('matchResearch',async e=>{
