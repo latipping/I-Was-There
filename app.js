@@ -270,7 +270,7 @@ async function listOpenAIModels(key,signal){
  }
  const data=await response.json();
  // The OpenAI model list has no tool-capability fields. Match standard model IDs and dated snapshots.
- const webSearchModel=/^(?:gpt-5(?:\.\d+)?(?:-(?:mini|pro))?|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|o3|o4-mini)(?:-\d{4}-\d{2}-\d{2})?$/;
+ const webSearchModel=/^(?:gpt-5(?:\.\d+)?(?:-(?:mini|pro))?|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|o3|gpt-6\.2-astra)(?:-\d{4}-\d{2}-\d{2})?$/;
  const ids=uniq((data.data||[]).map(model=>model.id).filter(id=>typeof id==='string'&&webSearchModel.test(id)));
  return ids.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(id=>[id,id]);
 }
@@ -425,29 +425,40 @@ function openaiLookup(){
  return runResearch('matchResearch',async e=>{
   if(!e.home&&!e.away&&!(e.title||'').trim())throw Error('Choose at least a team or enter an event title.');
   if(!openaiKey)throw Error('Add an OpenAI API key in Settings → Research connections, then save.');
+  const key=openaiKey,model=config.openaiModel;
   const response=await fetch('https://api.openai.com/v1/responses',{
    method:'POST',cache:'no-store',
-   headers:{'Content-Type':'application/json',Authorization:'Bearer '+openaiKey},
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
-    model:config.openaiModel,
+    model,
     instructions:matchPrompt+' Search the web for reliable sources before suggesting match details.',
     input:'Find the exact fixture for: '+matchQuery(e),
     tools:[{type:'web_search'}],tool_choice:'required',include:['web_search_call.action.sources'],
-    text:{format:{type:'json_object'}},max_output_tokens:4096,store:false
+    max_output_tokens:4096,store:false
    })
   });
   if(!response.ok){
    if(response.status===401)throw Error('OpenAI rejected the API key. Check it in Settings.');
    if(response.status===429)throw Error('OpenAI has limited this request. Check your API quota or try again later.');
-   throw Error(`OpenAI could not complete the search (HTTP ${response.status}). Check your model and its web search access.`);
+   const error=await response.json().catch(()=>null);
+   const message=typeof error?.error?.message==='string'?error.error.message:'';
+   const detail=message.split(key).join('[redacted]').replace(/\bsk-[A-Za-z0-9_.*-]+/g,'[redacted]').slice(0,300);
+   throw Error(`OpenAI could not search with ${model} (HTTP ${response.status}). ${detail||'Check your model and its web search access.'}`);
   }
   const data=await response.json();
   const output=data.output||[];
+  if(!output.some(item=>item.type==='web_search_call'&&item.status==='completed')){
+   throw Error('OpenAI did not complete a web search. Try again or choose another ChatGPT model in Settings.');
+  }
   const content=output.filter(item=>item.type==='message').flatMap(item=>item.content||[]);
   const text=content.filter(part=>part.type==='output_text');
   if(data.status==='incomplete'||!text.length)throw Error('ChatGPT did not return complete match suggestions. Try a more specific search.');
   let result;
-  try{result=JSON.parse(text.map(part=>part.text).join(''))}catch{throw Error('ChatGPT could not return readable match details. Try a more specific search.')}
+  const raw=text.map(part=>part.text).join('\n');
+  const fenced=raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const objectStart=raw.indexOf('{'),objectEnd=raw.lastIndexOf('}');
+  const json=fenced?.[1]||(objectStart>=0&&objectEnd>objectStart?raw.slice(objectStart,objectEnd+1):'');
+  try{result=JSON.parse(json)}catch{throw Error('ChatGPT could not return readable match details. Try a more specific search.')}
   if(!Array.isArray(result?.matches))throw Error('ChatGPT did not return a match list.');
   const sources=new Map();
   for(const part of text)for(const annotation of part.annotations||[]){
