@@ -20,3 +20,5 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 
 .home-record button{margin-top:0}
 #morePickerGrounds[hidden],#moreVisitedGrounds[hidden]{display:none}
+
+.upcoming-action{color:var(--green2);font-weight:650}
