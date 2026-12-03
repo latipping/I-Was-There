@@ -363,7 +363,22 @@ function ytSearchURL(e,query=youtubeQuery(e)){
 function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIComponent([matchQuery(e),'match result venue goalscorers'].join(' '))}
 async function requestWorker(path,body){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body)});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
 async function googleGemini(parts){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload});if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload)});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
-function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources,grounded:sources.length>0}}
+const sourcePreference='When searching the web, look first for relevant match reports or results from BBC Sport and Sky Sports. If they do not cover the fixture, use official clubs, leagues, governing bodies or other reputable outlets. Only cite pages that support the suggested match details.';
+function preferredResearchSource({url,title}){
+ const preferredDomain=host=>['bbc.co.uk','bbc.com','skysports.com'].some(domain=>host===domain||host.endsWith('.'+domain));
+ const link=new URL(url);
+ if(preferredDomain(link.hostname))return true;
+ // Gemini grounding may return a Google redirect instead of the publisher URL.
+ if(link.hostname==='vertexaisearch.cloud.google.com'&&link.pathname.startsWith('/grounding-api-redirect/')){
+  const publisher=String(title||'').trim().toLowerCase();
+  return preferredDomain(publisher)||/^(?:bbc sport|sky sports)(?:$|\s+[|–-]|:)/.test(publisher);
+ }
+ return false;
+}
+function orderResearchSources(sources){
+ return sources.sort((a,b)=>Number(preferredResearchSource(b))-Number(preferredResearchSource(a)));
+}
+function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources:orderResearchSources(sources),grounded:sources.length>0}}
 const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Leave the title blank if it would only repeat the team names. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
 let researchJob=null;
 function renderResearch(){
@@ -406,7 +421,7 @@ async function runResearch(target,lookup){
 }
 function geminiLookup(scan=false){
  return runResearch(scan?'programmeResearch':'matchResearch',async e=>{
-  const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes.')}];
+  const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference)}];
   if(scan){
    const photo=e.photos.find(p=>p.category==='Programme');
    if(!photo)throw Error('Add a programme photograph first.');
@@ -431,7 +446,7 @@ function openaiLookup(){
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
     model,
-    instructions:matchPrompt+' Search the web for reliable sources before suggesting match details. Return at most five matches, most likely first.',
+    instructions:matchPrompt+' '+sourcePreference+' Return at most five matches, most likely first.',
     input:'Find the exact fixture for: '+matchQuery(e),
     tools:[{type:'web_search'}],tool_choice:'required',include:['web_search_call.action.sources'],
     max_output_tokens:4096,store:false
@@ -475,7 +490,7 @@ function openaiLookup(){
   }
   return {
    items:result.matches.filter(match=>match&&typeof match==='object'&&!Array.isArray(match)).slice(0,5),
-   sources:[...sources.values()].slice(0,5),
+   sources:orderResearchSources([...sources.values()]).slice(0,5),
    label:sources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
   };
  });
