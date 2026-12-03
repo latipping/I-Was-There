@@ -75,7 +75,28 @@ function options(a,sel,placeholder='All'){return `<option value="">${esc(placeho
 function teamFilters(es){return uniq(es.flatMap(e=>[e.home,e.away,...(e.participants||[])])).filter(Boolean).map(id=>ref('teams',id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));}
 function filters(f,prefix){let years=uniq(state.events.map(e=>e.date?.slice(0,4)).filter(Boolean)).sort().reverse();return `<div class="grid2"><div><label for="${prefix}Year">Year</label><select id="${prefix}Year">${options(years,f.year,'All years')}</select></div><div><label for="${prefix}Sport">Sport</label><select id="${prefix}Sport">${options(state.sports.map(s=>s.name),f.sport,'All sports')}</select></div><div><label for="${prefix}Team">Team / competitor</label><select id="${prefix}Team">${options(teamFilters(state.events),f.team,'All teams')}</select></div><div><label for="${prefix}Status">Attendance</label><select id="${prefix}Status">${options(Object.entries(statuses).map(([id,name])=>({id,name})),f.status,'All records')}</select></div></div>`}
 function wireFilters(f,prefix,fn){for(let k of ['Year','Sport','Team','Status']){let el=$(prefix+k);if(el)el.onchange=()=>{f[k.toLowerCase()]=el.value;fn()}}}
-function archive(){main.innerHTML=`<div class="row between"><div><div class="eyebrow">Your sporting story</div><h1>Memories</h1></div>${button('＋ Add','new-event','primary')}</div><div class="card"><label for="archiveSearch" style="margin-top:0">Find a memory</label><input id="archiveSearch" placeholder="Team, year, ground, memory…" value="${esc(filter.q)}" type="search">${filters(filter,'ar')}<div class="row spaced">${button('Show all','clear-filters','plain')}${button('Check for duplicates','duplicates','plain')}</div></div><div id="archiveList"></div>`;function update(){const es=sorted(state.events.filter(e=>matches(e,filter)));$('archiveList').innerHTML=`<div class="muted">${es.length} record${es.length===1?'':'s'}</div>`+(es.length?es.map(memoryCard).join(''):'<div class="empty"><b>No matching memories</b>Try changing the filters or add a new record.</div>')}$('archiveSearch').oninput=e=>{filter.q=e.target.value;update()};wireFilters(filter,'ar',update);update()}
+function archive(){
+ main.innerHTML=`<div class="row between"><div><div class="eyebrow">Your sporting story</div><h1>Memories</h1></div>${button('＋ Add','new-event','primary')}</div><div class="card"><label for="archiveSearch" style="margin-top:0">Find a memory</label><input id="archiveSearch" placeholder="Team, year, ground, memory…" value="${esc(filter.q)}" type="search">${filters(filter,'ar')}<div class="row spaced"><button type="button" class="plain" id="showAllMemories">Show all</button>${button('Check for duplicates','duplicates','plain')}</div></div><div id="archiveList"><p id="archiveCount" class="muted" role="status" tabindex="-1"></p><div id="archiveCards"></div></div>`;
+ const search=$('archiveSearch'),count=$('archiveCount'),cards=$('archiveCards');
+ function update(){
+  const filtered=Object.values(filter).some(Boolean);
+  const results=sorted(filtered?state.events.filter(e=>matches(e,filter)):state.events);
+  count.textContent=`${filtered?'Showing':'Showing all'} ${results.length} record${results.length===1?'':'s'}`;
+  cards.innerHTML=results.length?results.map(memoryCard).join(''):state.events.length
+   ?'<div class="empty"><b>No matching memories</b>Try changing the filters or add a new record.</div>'
+   :'<div class="empty"><b>No memories yet</b>Add a match or event to get started.</div>';
+ }
+ search.oninput=()=>{filter.q=search.value;update()};
+ wireFilters(filter,'ar',update);
+ $('showAllMemories').onclick=()=>{
+  search.value=filter.q='';
+  for(const name of ['Year','Sport','Team','Status'])$('ar'+name).value=filter[name.toLowerCase()]='';
+  update();
+  count.focus({preventScroll:true});
+  count.scrollIntoView({block:'start'});
+ };
+ update();
+}
 function newEvent(status='attended'){return {id:uid(),sport:'Football',date:'',status,title:'',home:'',away:'',participants:[],competition:'',venue:'',result:'',fields:{},attendanceDates:[],notes:'',companions:'',photos:[],videos:[],sources:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}}
 function refButton(kind,field,label,chosen){const v=name(kind,chosen);return `<button type="button" class="refpick ${v?'':'emptyref'}" data-act="pick" data-kind="${kind}" data-field="${field}" id="pick-${field}">${esc(v||label)}</button>`}
 const teamSports=['Football','Cricket','Rugby union','Rugby league','Basketball','Hockey'];
@@ -570,7 +591,6 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'archive':nav('archive');break;
  case 'open-event':closeModal();if(page==='add'&&dirty&&!confirm('Leave this unsaved memory?'))break;detailId=id;page='detail';dirty=false;render();window.scrollTo(0,0);break;
  case 'cancel-edit':nav('archive');break;
- case 'clear-filters':filter={q:'',year:'',sport:'',team:'',status:''};archive();break;
  case 'pick':picker(kind,b.dataset.field);break;
  case 'suggest-ground':draft.venue=id;dirty=true;edit();break;
  case 'set-today':draft.date=today();dirty=true;edit();break;
