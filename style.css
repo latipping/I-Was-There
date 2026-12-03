@@ -18,8 +18,5 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 @media(max-width:350px){.brandname{font-size:23px}.tagline{font-size:10px}.crest{width:35px;height:35px}.mast{gap:7px}.brand{gap:7px}}
 @media print{:root,body{background:white}body.bookpreview #bookPrint{padding:0}}
 
-/* Keep scrolled content out from behind the installed app's status bar. */
-.standalone{--status-bar-height:env(safe-area-inset-top, 0px)}
-@media(display-mode:standalone){:root{--status-bar-height:env(safe-area-inset-top, 0px)}}
-body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--status-bar-height,0px);background:var(--green);z-index:110;pointer-events:none}
-@media print{body::before{display:none}}
+.home-record button{margin-top:0}
+#morePickerGrounds[hidden],#moreVisitedGrounds[hidden]{display:none}
