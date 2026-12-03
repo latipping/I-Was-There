@@ -22,3 +22,4 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 #morePickerGrounds[hidden],#moreVisitedGrounds[hidden]{display:none}
 
 .upcoming-action{color:var(--green2);font-weight:650}
+#archiveCount{scroll-margin-top:calc(12px + env(safe-area-inset-top, 0px))}
