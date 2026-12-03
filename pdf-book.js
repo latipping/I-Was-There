@@ -33,7 +33,7 @@ const IWTBookPDF=(()=>{
   function textAt(text,x,top,f,color=INK){ctx.font=f;ctx.fillStyle=color;ctx.fillText(text,x,top)}
   function rule(at){ctx.strokeStyle='#d7d8ce';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(M,at);ctx.lineTo(W-M,at);ctx.stroke()}
   function start(cover=false){ctx.fillStyle=cover?GREEN:'#ffffff';ctx.fillRect(0,0,W,H);links=[];open=true;y=M;if(!cover){textAt('I WAS THERE',M,24,font(9,true),GOLD);rule(37);y=52}}
-  async function finish(cover=false){if(!open)return;if(cancelled())throw Error('PDF creation cancelled.');if(!cover){rule(H-38);textAt('Every game. Every ground. Every memory.',M,H-30,font(8),MUTED);ctx.font=font(9);let n=String(pages.length+1);textAt(n,W-M-ctx.measureText(n).width,H-30,font(9),MUTED)}
+  async function finish(cover=false){if(!open)return;if(cancelled())throw Error('PDF creation cancelled.');if(!cover){rule(H-38);ctx.font=font(9);let n=String(pages.length+1);textAt(n,W-M-ctx.measureText(n).width,H-30,font(9),MUTED)}
    const jpeg=await new Promise((resolve,reject)=>{try{canvas.toBlob(b=>b?resolve(b):reject(Error('This device could not render the PDF page.')), 'image/jpeg',.92)}catch(e){reject(e)}});pages.push({w:canvas.width,h:canvas.height,jpeg:new Uint8Array(await jpeg.arrayBuffer()),links});open=false;progress(pages.length,book.events.length);await new Promise(r=>setTimeout(r,0));
   }
   async function room(n){if(!open)start();if(y+n>END){await finish();start()}}
@@ -43,7 +43,7 @@ const IWTBookPDF=(()=>{
    start(true);ctx.strokeStyle='#c7a65d';ctx.lineWidth=1.4;ctx.strokeRect(24,24,W-48,H-48);ctx.strokeRect(29,29,W-58,H-58);
    const centred=(str,top,f,color)=>{ctx.font=f;textAt(str,(W-ctx.measureText(str).width)/2,top,f,color)};
    centred('I WAS THERE',155,font(14,true),'#e6d0a0');const title=String(book.title||'My Sporting Life');let sz=39,ls=wrap(title,W-120,font(sz,true,true));while(ls.length>7&&sz>16){sz-=2;ls=wrap(title,W-120,font(sz,true,true))}if(ls.length>10){ls=ls.slice(0,9).concat('…')}
-   let top=240;for(const l of ls){centred(l,top,font(sz,true,true),'#fff9e9');top+=sz*1.24}top+=24;centred(book.range||'',top,font(19),'#e6d0a0');centred(`${book.events.length} sporting ${book.events.length===1?'memory':'memories'}`,top+42,font(13),'#fff9e9');centred('Every game. Every ground. Every memory.',H-130,font(13),'#e6d0a0');await finish(true);
+   let top=240;for(const l of ls){centred(l,top,font(sz,true,true),'#fff9e9');top+=sz*1.24}top+=24;centred(book.range||'',top,font(19),'#e6d0a0');centred(`${book.events.length} sporting ${book.events.length===1?'memory':'memories'}`,top+42,font(13),'#fff9e9');await finish(true);
    for(let i=0;i<book.events.length;i++){
     if(cancelled())throw Error('PDF creation cancelled.');const e=book.events[i],compact=book.style==='catalogue';if(!compact&&open)await finish();await room(105);
     await block(`${String(i+1).padStart(3,'0')}  ·  ${e.sport||'Sport'}  ·  ${e.date||'Date unknown'}`,{size:10,bold:true,color:GOLD,gap:8});
