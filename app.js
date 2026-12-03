@@ -364,7 +364,7 @@ function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIC
 async function requestWorker(path,body){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body)});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
 async function googleGemini(parts){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload});if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload)});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
 function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources,grounded:sources.length>0}}
-const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
+const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Leave the title blank if it would only repeat the team names. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
 let researchJob=null;
 function renderResearch(){
  const match=$('matchResearch'),programme=$('programmeResearch');
@@ -485,23 +485,33 @@ function showCandidates(job,{items,sources,label}){
  job.sources=sources;
  job.html=`<h3 role="status">${esc(label)}</h3>${items.length?`<p class="muted">Check the source before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}${sources.length?`<h3>Search references</h3><ul class="links">${sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:''}`;
 }
+function isTeamOnlyTitle(title,home,away){
+ const words=norm(title),first=norm(home),second=norm(away);
+ if(!words||!first||!second)return false;
+ return ['','v','vs','versus','against','at','and'].some(separator=>{
+  const between=separator?` ${separator} `:' ';
+  return words===first+between+second||words===second+between+first;
+ });
+}
 function applyCandidate(match,sources){
  const e=draft;
  const text=key=>typeof match[key]==='string'?match[key].trim():'';
+ const oldTitleRepeatsTeams=isTeamOnlyTitle(e.title,teamName(e.home),teamName(e.away));
  const sport=text('sport');
  if(sport!==e.sport&&state.sports.some(s=>s.name===sport)){
   e.sport=sport;e.home='';e.away='';e.competition='';e.participants=[];
  }
  const date=parseDateEntry(text('date'));
  if(date&&dateValid(date))e.date=date;
- for(const field of ['title','result']){
-  const value=text(field);
-  if(value)e[field]=value;
- }
+ const result=text('result');
+ if(result)e.result=result;
  for(const [field,kind] of [['home','teams'],['away','teams'],['competition','competitions']]){
   const value=text(field);
   if(value)e[field]=ensureReference(kind,e.sport,value);
  }
+ const home=teamName(e.home),away=teamName(e.away),title=text('title');
+ if(title&&!isTeamOnlyTitle(title,home,away))e.title=title;
+ else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away))e.title='';
  const ground=text('ground');
  if(ground)e.venue=ensureReference('grounds',e.sport,ground,{city:text('town'),lat:null,lon:null});
  for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
