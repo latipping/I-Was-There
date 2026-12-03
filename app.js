@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.7', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.1.8', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -233,7 +233,7 @@ function cloudReady(){return !!(config.token&&cloudURL())}
 function scheduleAuto(){if(!config.auto||!cloudReady())return;clearTimeout(autoTimer);autoTimer=setTimeout(()=>cloudSave(false),2000)}
 async function cloudSave(manual=true){if(!cloudReady()){if(manual)flash('Configure the private backup service and access token first.');return}if(autoRunning){autoAgain=true;return}if(!navigator.onLine){if(manual)flash('Offline. Backup will retry when connected.');return}if(!manual&&(config.lastCloudRevision===state.revision||!state.events.length))return;autoRunning=true;let revision=state.revision;try{await saveQueue.catch(()=>{});const payload=JSON.stringify(archivePayload());let resp=await fetch(cloudURL(),{method:'PUT',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:payload});if(!resp.ok)throw Error(`Backup server returned ${resp.status}. Check the service and token.`);let result=await resp.json();if(!result.ok)throw Error('Server did not confirm backup.');config.lastCloud=new Date().toISOString();config.lastCloudRevision=revision;cfg();if(manual)flash('Private cloud backup confirmed.');if(page==='settings'&&$('overlay').hidden)settings();else if(page==='home')home()}catch(e){if(manual||config.auto)flash('Automatic cloud backup not confirmed: '+e.message,6500)}finally{autoRunning=false;if(autoAgain||(config.auto&&state.revision!==revision)){autoAgain=false;scheduleAuto()}}}
 async function cloudRestore(){if(!cloudReady())return flash('Configure the private backup service first.');try{const r=await fetch(cloudURL(),{headers:{Authorization:'Bearer '+config.token}});if(!r.ok)throw Error('Cannot retrieve backup ('+r.status+').');await offerRestore(await r.json())}catch(e){fail(e)}}
-function settings(){main.innerHTML=`<div class="eyebrow">Your app, your collection</div><h1>Settings</h1><div class="card"><h2>Favourite teams</h2><p class="muted">Favourites appear first in team searches.</p><div id="favList">${state.favourites.map(id=>`<div class="row between spaced"><span>${esc(teamName(id))} <small>· ${esc(ref('teams',id)?.sport)}</small></span>${button('Remove','fav-remove','plain',`data-id="${esc(id)}"`)}</div>`).join('')}</div>${button('＋ Add favourite','fav-add','primary full spaced')}</div><div class="card"><h2>Reference library</h2><p class="muted">Search, add and edit the catalogue. Historical team–ground relationships are kept separately.</p><div class="grid2 spaced">${button(`${state.teams.length} teams`,'manage-refs','secondary','data-kind="teams"')}${button(`${state.competitions.length} competitions`,'manage-refs','secondary','data-kind="competitions"')}${button(`${state.grounds.length} grounds`,'manage-refs','secondary','data-kind="grounds"')}${button(`${state.sports.length} sports`,'manage-sports')}</div>${button('Manage team–ground history','manage-links','secondary full spaced')}<p class="source spaced">Football seed: 2026/27 top eight tiers (May allocation snapshot; two alternative clubs at one unresolved allocation), plus selected historical and overseas teams. Grounds starter list is not exhaustive; coordinates are approximate.</p></div><div class="card"><h2>Back up your memories</h2>${backupStatus()}<div class="notice warn spaced"><b>iCloud Drive:</b> a web app cannot automatically write into your iCloud Drive folder. Export the archive, choose Save to Files → iCloud Drive, and create a folder called I Was There. Save a new dated copy regularly. The app cannot verify that the file reached iCloud.</div><div class="grid2 spaced">${button('Export full backup','backup-export','primary')}${button('Restore from file','backup-import')}</div><input type="file" id="backupInput" accept=".json,application/json" hidden><p class="muted spaced">The backup includes the original photographs, all records and reference data, but not API credentials.</p><hr class="rule"><h3>Optional automatic private cloud backup</h3><p class="muted spaced">Requires deploying the included Cloudflare Worker and private R2 bucket. This is not iCloud. Automatic backups run after changes while the app is open and online; no background guarantees.</p><label for="cloudEndpoint">Cloudflare service URL (blank = same origin)</label><input id="cloudEndpoint" value="${esc(config.endpoint)}" placeholder="https://your-app.workers.dev"><label for="cloudToken">Private access token</label><input id="cloudToken" type="password" value="${esc(config.token)}" autocomplete="off" placeholder="Set during deployment"><label class="check"><input type="checkbox" id="cloudAuto" ${config.auto?'checked':''}> Automatically back up after changes</label>${button('Save backup settings','save-cloud','secondary full')}<div class="grid2 spaced">${button('Back up now','cloud-save','primary')}${button('Restore cloud copy','cloud-restore')}</div><small>Keep independent iCloud exports even with cloud backup enabled.</small></div><div class="card"><h2>Research connections</h2><p class="muted">API keys are saved in this app on this device and are excluded from exports and backups. To remove a key, clear its field and save. Model availability and usage charges depend on your account.</p><label for="geminiKey">Gemini API key</label><input id="geminiKey" type="password" autocomplete="off" value="${esc(geminiKey)}" placeholder="Optional API key"><div id="geminiDirectModels"><label for="geminiModel">Gemini model</label><select id="geminiModel"><option value="${esc(config.geminiModel)}">${esc(config.geminiModel)} (saved)</option></select><button type="button" id="loadGeminiModels" class="secondary spaced">Load available models</button><p id="geminiModelsStatus" class="muted spaced" role="status"></p></div><div id="geminiWorkerModelField" hidden><label for="geminiWorkerModel">Gemini model for server-side research</label><input id="geminiWorkerModel" value="${esc(config.geminiModel)}" autocapitalize="none" spellcheck="false"></div><label class="check"><input id="geminiGrounding" type="checkbox" ${config.grounding?'checked':''}> Request Google Search grounding (check plan and charges)</label><label for="openaiKey">OpenAI API key (ChatGPT)</label><input id="openaiKey" type="password" autocomplete="off" value="${esc(openaiKey)}" placeholder="Optional API key"><label class="check"><input id="rememberOpenAIKey" type="checkbox" ${config.rememberOpenAIKey?'checked':''}> Remember the OpenAI key on this device</label><p class="muted">Use a restricted OpenAI project key. Remembering it saves it in this browser.</p><label for="openaiModel">ChatGPT model</label><input id="openaiModel" value="${esc(config.openaiModel)}" autocapitalize="none" spellcheck="false"><small>Choose a model that supports web search.</small><label for="youtubeKey">YouTube Data API key</label><input id="youtubeKey" type="password" autocomplete="off" value="${esc(youtubeKey)}" placeholder="Optional; search links always work"><label for="footballKey">API-Football key</label><input id="footballKey" type="password" autocomplete="off" value="${esc(footballKey)}" placeholder="Optional; historical coverage varies"><label class="check"><input type="checkbox" id="useWorker" ${config.useWorker?'checked':''}> Use server-side keys for Gemini, YouTube and API-Football (requires Worker and access token)</label>${button('Save research settings','save-research','secondary full spaced')}<p class="muted spaced">Gemini can suggest incorrect details. Review all matches and their sources. The programme scan button sends your first programme photo to Gemini; free-tier data policies may differ from paid tiers.</p></div><div class="card"><h2>Import and maintenance</h2><p class="muted">Import an I Was There CSV or any CSV with recognised column headings such as Date, Home, Away, Sport, Result and Ground. Possible duplicates are reported.</p>${button('Import CSV','csv-import','secondary full spaced')}<input id="csvInput" type="file" accept=".csv,text/csv" hidden>${button('Check for duplicates','duplicates','secondary full spaced')}${button('Request persistent device storage','persistent','plain full spaced')}<p class="source spaced">Version ${VERSION}. Installation: open the hosted HTTPS site in Safari, tap Share → Add to Home Screen. Local browser storage can be removed by iOS; backups are essential.</p></div>`;$('backupInput').onchange=async()=>{let f=$('backupInput').files[0];if(f)try{await offerRestore(JSON.parse(await f.text()))}catch(e){fail(e)}};$('csvInput').onchange=async()=>{let f=$('csvInput').files[0];if(f)try{await importCSV(await f.text())}catch(e){fail(e)}};wireGeminiModels();}
+function settings(){main.innerHTML=`<div class="eyebrow">Your app, your collection</div><h1>Settings</h1><div class="card"><h2>Favourite teams</h2><p class="muted">Favourites appear first in team searches.</p><div id="favList">${state.favourites.map(id=>`<div class="row between spaced"><span>${esc(teamName(id))} <small>· ${esc(ref('teams',id)?.sport)}</small></span>${button('Remove','fav-remove','plain',`data-id="${esc(id)}"`)}</div>`).join('')}</div>${button('＋ Add favourite','fav-add','primary full spaced')}</div><div class="card"><h2>Reference library</h2><p class="muted">Search, add and edit the catalogue. Historical team–ground relationships are kept separately.</p><div class="grid2 spaced">${button(`${state.teams.length} teams`,'manage-refs','secondary','data-kind="teams"')}${button(`${state.competitions.length} competitions`,'manage-refs','secondary','data-kind="competitions"')}${button(`${state.grounds.length} grounds`,'manage-refs','secondary','data-kind="grounds"')}${button(`${state.sports.length} sports`,'manage-sports')}</div>${button('Manage team–ground history','manage-links','secondary full spaced')}<p class="source spaced">Football seed: 2026/27 top eight tiers (May allocation snapshot; two alternative clubs at one unresolved allocation), plus selected historical and overseas teams. Grounds starter list is not exhaustive; coordinates are approximate.</p></div><div class="card"><h2>Back up your memories</h2>${backupStatus()}<div class="notice warn spaced"><b>iCloud Drive:</b> a web app cannot automatically write into your iCloud Drive folder. Export the archive, choose Save to Files → iCloud Drive, and create a folder called I Was There. Save a new dated copy regularly. The app cannot verify that the file reached iCloud.</div><div class="grid2 spaced">${button('Export full backup','backup-export','primary')}${button('Restore from file','backup-import')}</div><input type="file" id="backupInput" accept=".json,application/json" hidden><p class="muted spaced">The backup includes the original photographs, all records and reference data, but not API credentials.</p><hr class="rule"><h3>Optional automatic private cloud backup</h3><p class="muted spaced">Requires deploying the included Cloudflare Worker and private R2 bucket. This is not iCloud. Automatic backups run after changes while the app is open and online; no background guarantees.</p><label for="cloudEndpoint">Cloudflare service URL (blank = same origin)</label><input id="cloudEndpoint" value="${esc(config.endpoint)}" placeholder="https://your-app.workers.dev"><label for="cloudToken">Private access token</label><input id="cloudToken" type="password" value="${esc(config.token)}" autocomplete="off" placeholder="Set during deployment"><label class="check"><input type="checkbox" id="cloudAuto" ${config.auto?'checked':''}> Automatically back up after changes</label>${button('Save backup settings','save-cloud','secondary full')}<div class="grid2 spaced">${button('Back up now','cloud-save','primary')}${button('Restore cloud copy','cloud-restore')}</div><small>Keep independent iCloud exports even with cloud backup enabled.</small></div><div class="card"><h2>Research connections</h2><p class="muted">API keys are saved in this app on this device and are excluded from exports and backups. To remove a key, clear its field and save. Model availability and usage charges depend on your account.</p><label for="geminiKey">Gemini API key</label><input id="geminiKey" type="password" autocomplete="off" value="${esc(geminiKey)}" placeholder="Optional API key"><div id="geminiDirectModels"><label for="geminiModel">Gemini model</label><select id="geminiModel"><option value="${esc(config.geminiModel)}">${esc(config.geminiModel)} (saved)</option></select><button type="button" id="loadGeminiModels" class="secondary spaced">Load available models</button><p id="geminiModelsStatus" class="muted spaced" role="status"></p></div><div id="geminiWorkerModelField" hidden><label for="geminiWorkerModel">Gemini model for server-side research</label><input id="geminiWorkerModel" value="${esc(config.geminiModel)}" autocapitalize="none" spellcheck="false"></div><label class="check"><input id="geminiGrounding" type="checkbox" ${config.grounding?'checked':''}> Request Google Search grounding (check plan and charges)</label><label for="openaiKey">OpenAI API key (ChatGPT)</label><input id="openaiKey" type="password" autocomplete="off" value="${esc(openaiKey)}" placeholder="Optional API key"><label class="check"><input id="rememberOpenAIKey" type="checkbox" ${config.rememberOpenAIKey?'checked':''}> Remember the OpenAI key on this device</label><p class="muted">Use a restricted OpenAI project key. Remembering it saves it in this browser.</p><label for="openaiModel">ChatGPT model</label><select id="openaiModel"><option value="${esc(config.openaiModel)}">${esc(config.openaiModel)} (saved)</option></select><button type="button" id="loadOpenAIModels" class="secondary spaced">Load available ChatGPT models</button><p id="openaiModelsStatus" class="muted spaced" role="status"></p><label for="youtubeKey">YouTube Data API key</label><input id="youtubeKey" type="password" autocomplete="off" value="${esc(youtubeKey)}" placeholder="Optional; search links always work"><label for="footballKey">API-Football key</label><input id="footballKey" type="password" autocomplete="off" value="${esc(footballKey)}" placeholder="Optional; historical coverage varies"><label class="check"><input type="checkbox" id="useWorker" ${config.useWorker?'checked':''}> Use server-side keys for Gemini, YouTube and API-Football (requires Worker and access token)</label>${button('Save research settings','save-research','secondary full spaced')}<p class="muted spaced">Gemini can suggest incorrect details. Review all matches and their sources. The programme scan button sends your first programme photo to Gemini; free-tier data policies may differ from paid tiers.</p></div><div class="card"><h2>Import and maintenance</h2><p class="muted">Import an I Was There CSV or any CSV with recognised column headings such as Date, Home, Away, Sport, Result and Ground. Possible duplicates are reported.</p>${button('Import CSV','csv-import','secondary full spaced')}<input id="csvInput" type="file" accept=".csv,text/csv" hidden>${button('Check for duplicates','duplicates','secondary full spaced')}${button('Request persistent device storage','persistent','plain full spaced')}<p class="source spaced">Version ${VERSION}. Installation: open the hosted HTTPS site in Safari, tap Share → Add to Home Screen. Local browser storage can be removed by iOS; backups are essential.</p></div>`;$('backupInput').onchange=async()=>{let f=$('backupInput').files[0];if(f)try{await offerRestore(JSON.parse(await f.text()))}catch(e){fail(e)}};$('csvInput').onchange=async()=>{let f=$('csvInput').files[0];if(f)try{await importCSV(await f.text())}catch(e){fail(e)}};wireResearchModels();}
 const geminiModelsURL='https://generativelanguage.googleapis.com/v1beta/models';
 async function listGeminiModels(key,signal){
  const models=new Map(),seenTokens=new Set();
@@ -259,49 +259,76 @@ async function listGeminiModels(key,signal){
  }while(pageToken);
  return [...models.entries()].sort((a,b)=>a[1].localeCompare(b[1]));
 }
-function wireGeminiModels(){
- const keyInput=$('geminiKey'),select=$('geminiModel'),load=$('loadGeminiModels');
- const status=$('geminiModelsStatus'),worker=$('useWorker');
+async function listOpenAIModels(key,signal){
+ const response=await fetch('https://api.openai.com/v1/models',{
+  headers:{Authorization:'Bearer '+key},signal,cache:'no-store'
+ });
+ if(!response.ok){
+  if([401,403].includes(response.status))throw Error('OpenAI rejected the API key or its access. Check the key and its permissions.');
+  if(response.status===429)throw Error('OpenAI rate-limited the request. Try again shortly.');
+  throw Error(`OpenAI could not list models (HTTP ${response.status}). Try again.`);
+ }
+ const data=await response.json();
+ // The OpenAI model list has no tool-capability fields. Match standard model IDs and dated snapshots.
+ const webSearchModel=/^(?:gpt-5(?:\.\d+)?(?:-(?:mini|pro))?|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|o3|o4-mini)(?:-\d{4}-\d{2}-\d{2})?$/;
+ const ids=uniq((data.data||[]).map(model=>model.id).filter(id=>typeof id==='string'&&webSearchModel.test(id)));
+ return ids.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(id=>[id,id]);
+}
+function wireModelPicker({provider,service,keyInput,select,load,status,listModels}){
+ const modelSetting=select.id;
  let pending=null;
- const reset=()=>{
+ function reset(){
   if(pending){pending.abort();pending=null}
-  select.replaceChildren(new Option(`${config.geminiModel} (saved)`,config.geminiModel));
+  const saved=config[modelSetting];
+  select.replaceChildren(new Option(`${saved} (saved)`,saved));
   load.disabled=!keyInput.value.trim();
-  status.textContent=load.disabled?'Enter a Gemini API key to load its models.':'Load models available to this key.';
- };
- const updateMode=()=>{
-  $('geminiDirectModels').hidden=worker.checked;
-  $('geminiWorkerModelField').hidden=!worker.checked;
-  if(worker.checked&&pending)reset();
- };
+  status.textContent=load.disabled?`Enter an API key for ${provider} to load its models.`:'Load models available to this key.';
+ }
  keyInput.oninput=reset;
- worker.onchange=updateMode;
  load.onclick=async()=>{
   const preferred=select.value;
   const request=new AbortController();
   pending=request;
   load.disabled=true;
-  status.textContent='Loading Gemini models…';
+  status.textContent=`Loading ${provider} models…`;
   const timer=setTimeout(()=>request.abort(),15000);
   try{
-   const models=await listGeminiModels(keyInput.value.trim(),request.signal);
+   const models=await listModels(keyInput.value.trim(),request.signal);
    if(pending!==request||!select.isConnected)return;
    if(!models.length){
-    status.textContent='No compatible Gemini models were listed for this key.';
+    status.textContent=`No compatible ${provider} models were listed for this key.`;
     return;
    }
-   select.replaceChildren(new Option('Select a Gemini model',''),...models.map(([id,label])=>new Option(label,id)));
+   select.replaceChildren(new Option(`Select a ${provider} model`,''),...models.map(([id,label])=>new Option(label,id)));
    select.value=models.some(([id])=>id===preferred)?preferred:'';
    status.textContent=`${models.length} compatible models found. Select a model, then save your research settings.`;
   }catch(error){
    if(pending!==request||!select.isConnected)return;
-   status.textContent=request.signal.aborted?'Loading models timed out. Try again.':error instanceof TypeError?'Could not reach Google. Check your connection and try again.':error.message;
+   status.textContent=request.signal.aborted?'Loading models timed out. Try again.':error instanceof TypeError?`Could not reach ${service}. Check your connection and try again.`:error.message;
   }finally{
    clearTimeout(timer);
    if(pending===request){pending=null;load.disabled=false}
   }
  };
  reset();
+ return ()=>{if(pending)reset()};
+}
+function wireResearchModels(){
+ const cancelGeminiLoad=wireModelPicker({
+  provider:'Gemini',service:'Google',keyInput:$('geminiKey'),select:$('geminiModel'),
+  load:$('loadGeminiModels'),status:$('geminiModelsStatus'),listModels:listGeminiModels
+ });
+ wireModelPicker({
+  provider:'ChatGPT',service:'OpenAI',keyInput:$('openaiKey'),select:$('openaiModel'),
+  load:$('loadOpenAIModels'),status:$('openaiModelsStatus'),listModels:listOpenAIModels
+ });
+ const worker=$('useWorker');
+ function updateMode(){
+  $('geminiDirectModels').hidden=worker.checked;
+  $('geminiWorkerModelField').hidden=!worker.checked;
+  if(worker.checked)cancelGeminiLoad();
+ }
+ worker.onchange=updateMode;
  updateMode();
 }
 function manageRefs(kind){let title=kind==='teams'?'Teams':kind==='grounds'?'Grounds':'Competitions';modal(title,`<input id="manageSearch" placeholder="Search ${title.toLowerCase()}…" type="search"><button class="primary full spaced" id="manageAdd">＋ Add new</button><div id="manageList" class="pickerlist"></div><small id="manageCount"></small>`);const update=()=>{let q=norm($('manageSearch').value),items=list(kind).filter(x=>!q||norm([x.name,x.sport,x.city,x.league,x.aliases].join(' ')).includes(q)).sort((a,b)=>a.name.localeCompare(b.name));$('manageList').innerHTML=items.slice(0,120).map(x=>`<button type="button" class="pickitem" data-manage-id="${esc(x.id)}">${esc(x.name)}<small>${esc([x.sport,x.city,x.league].filter(Boolean).join(' · '))}</small></button>`).join('');$('manageCount').textContent=items.length+' references found'+(items.length>120?' · narrow your search':'')};$('manageSearch').oninput=update;$('manageAdd').onclick=()=>referenceEditor(kind,null,'Football',()=>{settings();manageRefs(kind)},$('manageSearch').value);$('manageList').onclick=ev=>{let b=ev.target.closest('[data-manage-id]');if(b)referenceEditor(kind,ref(kind,b.dataset.manageId),'Football',()=>{settings();manageRefs(kind)})};update()}
@@ -504,9 +531,9 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
   const model=$(useWorker?'geminiWorkerModel':'geminiModel').value.trim();
   if(!model)return flash('Choose a Gemini model before saving research settings.');
   if(!/^[a-zA-Z0-9._-]+$/.test(model))return flash('Enter a valid Gemini model ID.');
-  const openaiModel=$('openaiModel').value.trim()||'gpt-5-mini';
-  if(!/^[a-zA-Z0-9._-]+$/.test(openaiModel))return flash('Enter a valid ChatGPT model ID.');
   const nextOpenAIKey=$('openaiKey').value.trim(),rememberOpenAIKey=$('rememberOpenAIKey').checked;
+  const openaiModel=$('openaiModel').value||(!nextOpenAIKey?config.openaiModel:'');
+  if(!openaiModel)return flash('Choose a ChatGPT model before saving research settings.');
   const keys={geminiKey:$('geminiKey').value.trim(),youtubeKey:$('youtubeKey').value.trim(),footballKey:$('footballKey').value.trim(),...(rememberOpenAIKey&&nextOpenAIKey?{openaiKey:nextOpenAIKey}:{})};
   try{
    if(Object.values(keys).some(Boolean))localStorage.setItem(researchKeysStorage,JSON.stringify(keys));
