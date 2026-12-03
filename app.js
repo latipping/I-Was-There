@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.8', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.1.9', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -270,7 +270,7 @@ async function listOpenAIModels(key,signal){
  }
  const data=await response.json();
  // The OpenAI model list has no tool-capability fields. Match standard model IDs and dated snapshots.
- const webSearchModel=/^(?:gpt-5(?:\.\d+)?(?:-(?:mini|pro))?|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|o3|o4-mini)(?:-\d{4}-\d{2}-\d{2})?$/;
+ const webSearchModel=/^(?:gpt-5(?:\.\d+)?(?:-(?:mini|pro))?|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|o3|gpt-6\.2-astra)(?:-\d{4}-\d{2}-\d{2})?$/;
  const ids=uniq((data.data||[]).map(model=>model.id).filter(id=>typeof id==='string'&&webSearchModel.test(id)));
  return ids.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(id=>[id,id]);
 }
@@ -342,7 +342,24 @@ function parseCSV(text){let rows=[],row=[],v='',quoted=false;for(let i=0;i<text.
 function ensureReference(kind,sport,n,extra={}){n=String(n||'').trim();if(!n)return '';let item=list(kind).find(x=>norm(x.name)===norm(n)&&(kind==='grounds'||x.sport===sport));if(item)return item.id;let id=uid();state[kind].push({id,name:n,...(kind==='grounds'?{city:'',lat:null,lon:null}:{sport}),...extra});return id}
 async function importCSV(text){let rows=parseCSV(text.replace(/^\ufeff/,''));if(rows.length<2)throw Error('CSV must have column headings and at least one event.');let headers=rows.shift().map(norm),fields=['date','home first team','home','away second team','away','title','sport'];if(!headers.some(h=>fields.includes(h)))throw Error('CSV needs recognised headings such as Date, Home, Away, Title or Sport.');modal('Import spreadsheet',`<div class="notice">${rows.length} rows found. Existing event IDs will be skipped; likely duplicates will be kept for review. No records are automatically removed.</div><button class="primary full" id="confirmCSV">Import these records</button>`);$('confirmCSV').onclick=async()=>{let previous=structuredCloneSafe(state),added=0,skipped=0;try{for(const r of rows){let get=(...names)=>{for(const n of names){let i=headers.indexOf(norm(n));if(i>=0&&r[i])return r[i].replace(/^'(?=[=+\-@])/,'')}return ''};let id=get('Event ID');if(id&&state.events.some(e=>e.id===id)){skipped++;continue}let sport=get('Sport')||'Football';let s=state.sports.find(x=>norm(x.name)===norm(sport));if(!s){s={id:uid(),name:sport,fields:['Details']};state.sports.push(s)}let e=newEvent('attended');if(id)e.id=id;e.sport=s.name;e.date=get('Date');let m=e.date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)e.date=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;if(!dateValid(e.date)){e.notes='Original date: '+e.date+'\n';e.date=''}e.title=get('Title','Event');e.home=ensureReference('teams',e.sport,get('Home / first team','Home','Home team'));e.away=ensureReference('teams',e.sport,get('Away / second team','Away','Away team'));e.competition=ensureReference('competitions',e.sport,get('Competition'));e.venue=ensureReference('grounds',e.sport,get('Ground','Venue'),{city:get('Town'),lat:get('Latitude')===''?null:Number(get('Latitude')),lon:get('Longitude')===''?null:Number(get('Longitude'))});e.result=get('Result','Score');e.companions=get('Companions');e.notes+=get('Memories','Notes');e.status=Object.keys(statuses).find(k=>norm(statuses[k])===norm(get('Attendance status','Status')))||'attended';e.attendanceDates=get('Attendance dates').split(/;|,/).map(x=>x.trim()).filter(d=>d.length===10&&dateValid(d));for(let u of get('Video links').split(/\r?\n/))if(safeUrl(u))e.videos.push({id:uid(),url:safeUrl(u),title:u});for(let u of get('Research sources').split(/\r?\n/))if(safeUrl(u))e.sources.push({id:uid(),url:safeUrl(u),title:u});if(get('Sport-specific details'))e.fields['Imported details']=get('Sport-specific details');if(!e.title&&!e.home&&!e.away&&!e.notes&&!e.date){skipped++;continue}state.events.push(e);added++}await persist();closeModal();nav('archive',{force:true});flash(`${added} imported; ${skipped} skipped. Review possible duplicates.`);duplicates()}catch(err){state=previous;fail(err)}}}
 function matchQuery(e=draft){return [teamName(e.home),teamName(e.away),e.title,e.date,compName(e.competition),e.sport].filter(Boolean).join(' ')}
-function ytSearchURL(e){return 'https://www.youtube.com/results?search_query='+encodeURIComponent([matchQuery(e),'highlights archive'].join(' '))}
+function youtubeQuery(e){
+ const teams=[teamName(e.home),teamName(e.away)].filter(Boolean);
+ const title=e.title?.trim();
+ const fixture=teams.length===2?teams.join(' v '):title||teams[0]||compName(e.competition)||e.sport;
+ const date=e.date||'';
+ let englishDate='';
+ if(dateValid(date)){
+  if(date.length===4)englishDate=date;
+  if(date.length===7||date.length===10){
+   const options={month:'long',year:'numeric',...(date.length===10?{day:'numeric'}:{})};
+   englishDate=new Date(`${date.length===7?date+'-01':date}T12:00:00`).toLocaleDateString('en-GB',options);
+  }
+ }
+ return [fixture,englishDate,'highlights'].filter(Boolean).join(' ');
+}
+function ytSearchURL(e,query=youtubeQuery(e)){
+ return 'https://www.youtube.com/results?search_query='+encodeURIComponent(query);
+}
 function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIComponent([matchQuery(e),'match result venue goalscorers'].join(' '))}
 async function requestWorker(path,body){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body)});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
 async function googleGemini(parts){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload});if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload)});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
@@ -408,29 +425,40 @@ function openaiLookup(){
  return runResearch('matchResearch',async e=>{
   if(!e.home&&!e.away&&!(e.title||'').trim())throw Error('Choose at least a team or enter an event title.');
   if(!openaiKey)throw Error('Add an OpenAI API key in Settings → Research connections, then save.');
+  const key=openaiKey,model=config.openaiModel;
   const response=await fetch('https://api.openai.com/v1/responses',{
    method:'POST',cache:'no-store',
-   headers:{'Content-Type':'application/json',Authorization:'Bearer '+openaiKey},
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
-    model:config.openaiModel,
+    model,
     instructions:matchPrompt+' Search the web for reliable sources before suggesting match details.',
     input:'Find the exact fixture for: '+matchQuery(e),
     tools:[{type:'web_search'}],tool_choice:'required',include:['web_search_call.action.sources'],
-    text:{format:{type:'json_object'}},max_output_tokens:4096,store:false
+    max_output_tokens:4096,store:false
    })
   });
   if(!response.ok){
    if(response.status===401)throw Error('OpenAI rejected the API key. Check it in Settings.');
    if(response.status===429)throw Error('OpenAI has limited this request. Check your API quota or try again later.');
-   throw Error(`OpenAI could not complete the search (HTTP ${response.status}). Check your model and its web search access.`);
+   const error=await response.json().catch(()=>null);
+   const message=typeof error?.error?.message==='string'?error.error.message:'';
+   const detail=message.split(key).join('[redacted]').replace(/\bsk-[A-Za-z0-9_.*-]+/g,'[redacted]').slice(0,300);
+   throw Error(`OpenAI could not search with ${model} (HTTP ${response.status}). ${detail||'Check your model and its web search access.'}`);
   }
   const data=await response.json();
   const output=data.output||[];
+  if(!output.some(item=>item.type==='web_search_call'&&item.status==='completed')){
+   throw Error('OpenAI did not complete a web search. Try again or choose another ChatGPT model in Settings.');
+  }
   const content=output.filter(item=>item.type==='message').flatMap(item=>item.content||[]);
   const text=content.filter(part=>part.type==='output_text');
   if(data.status==='incomplete'||!text.length)throw Error('ChatGPT did not return complete match suggestions. Try a more specific search.');
   let result;
-  try{result=JSON.parse(text.map(part=>part.text).join(''))}catch{throw Error('ChatGPT could not return readable match details. Try a more specific search.')}
+  const raw=text.map(part=>part.text).join('\n');
+  const fenced=raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const objectStart=raw.indexOf('{'),objectEnd=raw.lastIndexOf('}');
+  const json=fenced?.[1]||(objectStart>=0&&objectEnd>objectStart?raw.slice(objectStart,objectEnd+1):'');
+  try{result=JSON.parse(json)}catch{throw Error('ChatGPT could not return readable match details. Try a more specific search.')}
   if(!Array.isArray(result?.matches))throw Error('ChatGPT did not return a match list.');
   const sources=new Map();
   for(const part of text)for(const annotation of part.annotations||[]){
@@ -467,7 +495,7 @@ function footballLookup(){
   return {items:results.slice(0,40),sources:[{title:'API-Football (provider)',url:'https://www.api-football.com/'}],label:'Football data · candidate fixtures'};
  });
 }
-function youtubeSearch(){let e=draft;modal('Find footage',`<p class="muted">Search for footage of this specific match, then save the correct link.</p><input id="ytQuery" value="${esc(matchQuery(e)+' highlights archive')}"><div class="stack spaced"><button class="primary" id="ytInApp">Search videos in app (API)</button><button class="secondary" id="ytExternal">Open YouTube search (no API)</button><button class="secondary" data-act="video-add">Paste a video link</button></div><div id="ytResults"></div>`);$('ytExternal').onclick=()=>window.open('https://www.youtube.com/results?search_query='+encodeURIComponent($('ytQuery').value),'_blank','noopener');$('ytInApp').onclick=async()=>{let q=$('ytQuery').value.trim(),out=$('ytResults');out.innerHTML='<p class="muted spaced">Searching…</p>';try{let data;if(config.useWorker)data=await requestWorker('youtube',{query:q});else{if(!youtubeKey)throw Error('Enter a YouTube API key in Settings, or use the free search link above.');let r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',maxResults:'15',q,key:youtubeKey}));data=await r.json();if(!r.ok)throw Error(data.error?.message||'YouTube search failed.')}if(!$('ytResults')||draft!==e)return;const hits=(data.items||[]).filter(x=>x.id?.videoId).map(x=>({id:x.id.videoId,title:x.snippet?.title||'Video',channel:x.snippet?.channelTitle||'',url:'https://www.youtube.com/watch?v='+encodeURIComponent(x.id.videoId)}));$('ytResults').innerHTML=hits.length?hits.map((v,i)=>`<div class="card"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a><p class="muted">${esc(v.channel)}</p><button class="primary full spaced" data-video-hit="${i}">Save this link</button></div>`).join(''):'<p class="muted spaced">No footage found. Try a different search.</p>';$('ytResults').onclick=ev=>{let b=ev.target.closest('[data-video-hit]');if(!b)return;let v=hits[+b.dataset.videoHit];if(!e.videos.some(x=>x.url===v.url))e.videos.push({id:uid(),title:v.title,url:v.url});dirty=true;videoList();b.textContent='Saved ✓';b.disabled=true;flash('Video link attached.')};}catch(err){if($('ytResults'))$('ytResults').innerHTML=`<div class="notice warn">${esc(err.message)}</div>`}}}
+function youtubeSearch(){let e=draft;modal('Find footage',`<p class="muted">Search for footage of this specific match, then save the correct link.</p><input id="ytQuery" value="${esc(youtubeQuery(e))}"><div class="stack spaced"><button class="primary" id="ytInApp">Search videos in app (API)</button><button class="secondary" id="ytExternal">Open YouTube search (no API)</button><button class="secondary" data-act="video-add">Paste a video link</button></div><div id="ytResults"></div>`);$('ytExternal').onclick=()=>window.open(ytSearchURL(e,$('ytQuery').value.trim()),'_blank','noopener');$('ytInApp').onclick=async()=>{let q=$('ytQuery').value.trim(),out=$('ytResults');out.innerHTML='<p class="muted spaced">Searching…</p>';try{let data;if(config.useWorker)data=await requestWorker('youtube',{query:q});else{if(!youtubeKey)throw Error('Enter a YouTube API key in Settings, or use the free search link above.');let r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',maxResults:'15',q,key:youtubeKey}));data=await r.json();if(!r.ok)throw Error(data.error?.message||'YouTube search failed.')}if(!$('ytResults')||draft!==e)return;const hits=(data.items||[]).filter(x=>x.id?.videoId).map(x=>({id:x.id.videoId,title:x.snippet?.title||'Video',channel:x.snippet?.channelTitle||'',url:'https://www.youtube.com/watch?v='+encodeURIComponent(x.id.videoId)}));$('ytResults').innerHTML=hits.length?hits.map((v,i)=>`<div class="card"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a><p class="muted">${esc(v.channel)}</p><button class="primary full spaced" data-video-hit="${i}">Save this link</button></div>`).join(''):'<p class="muted spaced">No footage found. Try a different search.</p>';$('ytResults').onclick=ev=>{let b=ev.target.closest('[data-video-hit]');if(!b)return;let v=hits[+b.dataset.videoHit];if(!e.videos.some(x=>x.url===v.url))e.videos.push({id:uid(),title:v.title,url:v.url});dirty=true;videoList();b.textContent='Saved ✓';b.disabled=true;flash('Video link attached.')};}catch(err){if($('ytResults'))$('ytResults').innerHTML=`<div class="notice warn">${esc(err.message)}</div>`}}}
 function videoAdd(){modal('Add a video',`<label for="videoUrl">YouTube or other video link</label><input id="videoUrl" type="url" placeholder="https://…"><label for="videoTitle">Label (optional)</label><input id="videoTitle" placeholder="Match highlights"><button id="saveVideo" class="primary full spaced">Save video link</button>`);$('saveVideo').onclick=()=>{let url=safeUrl($('videoUrl').value.trim());if(!url)return flash('Enter a valid HTTP or HTTPS link.');if(draft.videos.some(v=>v.url===url))return flash('That link is already attached.');draft.videos.push({id:uid(),title:$('videoTitle').value.trim()||url,url});dirty=true;closeModal();videoList()}}
 function photoEdit(id){let p=draft.photos.find(x=>x.id===id);modal('Edit photograph',`<label for="photoEditCat">Category</label><select id="photoEditCat">${cats.map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select><label for="photoCaption">Caption</label><input id="photoCaption" value="${esc(p.caption||'')}"><button class="primary full spaced" id="savePhotoLabel">Save label</button>`);$('savePhotoLabel').onclick=()=>{p.category=$('photoEditCat').value;p.caption=$('photoCaption').value;dirty=true;closeModal();photoGallery()}}
 async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.events.find(x=>x.id===id);switch(act){
