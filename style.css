@@ -41,6 +41,7 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
   .headbtn {min-width:44px;height:44px;font-size:20px}
   h1 {font-size:32px;font-weight:650;overflow-wrap:anywhere}
   h2 {font-size:20px;font-weight:650;overflow-wrap:anywhere}
+  .grounds-title {margin-bottom:16px}
   .quick-start {margin-top:16px}
   .quick-start button {justify-content:flex-start;text-align:left;min-width:0;min-height:58px;padding:10px;font-size:14px}
   .home-latest {margin:24px 0}
