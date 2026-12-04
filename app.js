@@ -285,7 +285,10 @@ function refButton(kind,field,label,chosen){const v=name(kind,chosen);return `<b
 const teamSports=['Football','Cricket','Rugby union','Rugby league','Basketball','Hockey'];
 const numericScoreSports=teamSports.filter(sport=>sport!=='Cricket').concat(['Tennis','Snooker','Darts']);
 const usesTeamFields=sport=>teamSports.includes(sport)||state.sports.some(s=>s.name===sport&&s.footballStyle);
-const usesNumericScores=sport=>numericScoreSports.includes(sport)||(sport!=='Cricket'&&usesTeamFields(sport));
+const scoreFormat=sport=>state.sports.find(s=>s.name===sport)?.scoreFormat
+ ||(sport==='Cricket'?'innings':numericScoreSports.includes(sport)||usesTeamFields(sport)?'numeric':'text');
+const usesNumericScores=sport=>scoreFormat(sport)==='numeric';
+const scoreUnit=sport=>state.sports.find(s=>s.name===sport)?.scoreUnit||({Tennis:'sets',Snooker:'frames',Darts:'legs / sets'}[sport]||'score');
 function namedNumericScore(result,home,away){
  const named=String(result??'').match(/^(.+?)\s+(\d+)\s*[-–—−:]\s*(\d+)\s+(.+)$/);
  const firstTeam=norm(home),secondTeam=norm(away);
@@ -300,7 +303,7 @@ function numericScores(result,home,away){
  return plain?plain.slice(1):namedNumericScore(result,home,away);
 }
 function scoreFields(e){
- const cricket=e.sport==='Cricket';
+ const cricket=scoreFormat(e.sport)==='innings';
  const paired=cricket||usesNumericScores(e.sport);
  if(!paired)return `<label for="eResult">Result</label><input id="eResult" value="${esc(e.result)}" placeholder="e.g. winner or finishing time">`;
  const result=String(e.result??'');
@@ -308,7 +311,7 @@ function scoreFields(e){
   ? result.match(/^(\d[^–]*|)\s+–\s+(\d[^–]*|)$/)?.slice(1)
   : numericScores(result,teamName(e.home),teamName(e.away));
  const [home='',away='']=scores?.map(score=>score.trim())||[];
- const unit=cricket?'innings':({Tennis:'sets',Snooker:'frames',Darts:'legs / sets'}[e.sport]||'score');
+ const unit=cricket?'innings':scoreUnit(e.sport);
  const placeholder=cricket?'e.g. 245/8 & 190':'e.g. 2';
  const keyboard=cricket?'text':'numeric';
  return `<div class="grid2"><div><label for="eHomeScore">${esc(teamName(e.home)||(usesTeamFields(e.sport)?'Home / first team':'First competitor'))} · ${unit}</label><input id="eHomeScore" inputmode="${keyboard}" value="${esc(home)}" placeholder="${placeholder}"></div><div><label for="eAwayScore">${esc(teamName(e.away)||(usesTeamFields(e.sport)?'Away / other team':'Other competitor'))} · ${unit}</label><input id="eAwayScore" inputmode="${keyboard}" value="${esc(away)}" placeholder="${placeholder}"></div></div>${cricket?'<small>Enter runs/wickets for each innings. Use &amp; between innings, and add overs or declarations if known.</small>':''}<label for="eResult">Other result (instead of scores)</label><input id="eResult" value="${esc(scores?'':e.result)}" placeholder="e.g. ${cricket?'draw or match abandoned':'2–2, won on penalties'}">`;
@@ -325,7 +328,7 @@ function edit(){const e=draft,competition=competitionDetails(e);
  if(homeScore)homeScore.oninput=awayScore.oninput=()=>{
   const home=homeScore.value.trim(),away=awayScore.value.trim();
   otherResult.value='';
-  e.result=home||away?home+(e.sport==='Cricket'?' – ':'–')+away:'';
+  e.result=home||away?home+(scoreFormat(e.sport)==='innings'?' – ':'–')+away:'';
   dirty=true;
  };
  $('eDate').onblur=()=>{if(dateValid(e.date))$('eDate').value=dateEntry(e.date)};
@@ -384,16 +387,28 @@ if(more)more.onclick=()=>{visible+=batch;draw()};
 $('pickerSearch').oninput=()=>{visible=batch;draw();$('pickerResults').scrollTop=0};$('pickerResults').onclick=ev=>{let b=ev.target.closest('[data-pick-id]');if(b){callback(b.dataset.pickId)}};$('modalBody').querySelector('[data-act="picker-new"]').onclick=ev=>{ev.stopPropagation();referenceEditor(kind,null,sport,callback,$('pickerSearch').value,opts.division)};$('modalBody').querySelector('[data-act="picker-clear"]').onclick=ev=>{ev.stopPropagation();callback('')};draw()}
 function referenceEditor(kind,existing,sport,callback,defaultName='',division=''){let item=existing||{id:uid(),sport:sport||'Football',name:defaultName,city:'',lat:'',lon:'',aliases:''};modal(existing?'Edit reference':'Add reference',`<label for="refName">Name</label><input id="refName" value="${esc(item.name)}">${kind!=='grounds'?`<label for="refSport">Sport</label><select id="refSport">${selectableSports(item.sport).map(s=>`<option ${s.name===item.sport?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:`<label for="refCity">Town / city</label><input id="refCity" value="${esc(item.city)}"><div class="grid2"><div><label for="refLat">Latitude</label><input id="refLat" type="number" step="any" value="${esc(item.lat??'')}"></div><div><label for="refLon">Longitude</label><input id="refLon" type="number" step="any" value="${esc(item.lon??'')}"></div></div><p class="muted">Coordinates are optional. You can enter them later.</p>${button('Find location on map','map-ground-search','secondary full')}`}<label for="refAliases">Other names / nicknames</label><input id="refAliases" value="${esc(item.aliases||'')}">${kind==='teams'?`<label for="refLeague">League (optional)</label><input id="refLeague" value="${esc(item.league||'')}"><label for="refDivision">Team category</label><select id="refDivision">${Object.entries(divisions).map(([key,label])=>`<option value="${key}" ${(division||teamDivision(item))===key?'selected':''}>${label}</option>`).join('')}</select>`:''}<button id="refSave" class="primary full spaced">Save</button>`);$('refSave').onclick=async()=>{let n=$('refName').value.trim();if(!n){flash('Enter a name.');return}let next={...item,name:n,aliases:$('refAliases').value.trim()};if(kind!=='grounds')next.sport=$('refSport').value;else{next.city=$('refCity').value.trim();next.lat=$('refLat').value===''?null:Number($('refLat').value);next.lon=$('refLon').value===''?null:Number($('refLon').value);if((next.lat===null)!==(next.lon===null)||next.lat!==null&&(!Number.isFinite(next.lat)||Math.abs(next.lat)>90||!Number.isFinite(next.lon)||Math.abs(next.lon)>180)){flash('Enter valid latitude and longitude together.');return}next.approx=false}if(kind==='teams'){next.league=$('refLeague').value.trim();next.division=$('refDivision').value;}let duplicate=list(kind).find(x=>x.id!==next.id&&norm(x.name)===norm(next.name)&&(kind==='grounds'?norm(x.city)===norm(next.city):x.sport===next.sport&&(kind!=='teams'||teamDivision(x)===teamDivision(next))));if(duplicate){if(confirm('This reference already exists. Use the existing one?'))callback(duplicate.id);return}if(kind==='teams'&&existing&&existing.sport!==next.sport||kind==='competitions'&&existing&&existing.sport!==next.sport){if(!confirm('Change the sport of this reference? Existing records will still point to it.'))return}const i=list(kind).findIndex(x=>x.id===next.id);if(i>=0)state[kind][i]=next;else state[kind].push(next);try{await persist();callback(next.id)}catch(e){fail(e)}};}
 function addSport(forDraft=false){
- const defaults=sportFields('Football'),event=forDraft?draft:null;
- modal('Add a sport',`<label for="sportName">Sport name</label><input id="sportName" placeholder="e.g. Speedway"><label for="sportFields">Fields to record (one per line)</label><textarea id="sportFields">${esc(defaults.join('\n'))}</textarea><label class="check"><input type="checkbox" id="useTeamScores" checked> Use separate team scores</label><button type="button" class="primary full spaced" id="saveSport">Add sport</button>`);
+ const event=forDraft?draft:null;
+ const templates=activeSports();
+ const defaultTemplate=templates.find(sport=>sport.name==='Football')?.id||'';
+ modal('Add a sport',`<label for="sportName">Sport name</label><input id="sportName" placeholder="e.g. Speedway"><label for="sportTemplate">Template</label><select id="sportTemplate">${options(templates,defaultTemplate,'Start from scratch')}</select><label for="sportFields">Fields to record (one per line)</label><textarea id="sportFields"></textarea><label class="check"><input type="checkbox" id="sportTeams"> Use home and away team fields</label><label for="sportScoreFormat">Score format</label><select id="sportScoreFormat"><option value="text">Free-text result</option><option value="numeric">Separate numeric scores</option><option value="innings">Cricket innings (runs / wickets)</option></select><button type="button" class="primary full spaced" id="saveSport">Add sport</button>`);
+ const template=$('sportTemplate'),fieldsInput=$('sportFields'),teamsInput=$('sportTeams'),formatInput=$('sportScoreFormat');
+ const templateName=()=>templates.find(sport=>sport.id===template.value)?.name;
+ function applyTemplate(){
+  const name=templateName();
+  fieldsInput.value=name?sportFields(name).join('\n'):'';
+  teamsInput.checked=Boolean(name&&usesTeamFields(name));
+  formatInput.value=name?scoreFormat(name):'text';
+ }
+ template.onchange=applyTemplate;
+ applyTemplate();
  const save=$('saveSport');
  save.onclick=async()=>{
   const name=$('sportName').value.trim();
   if(!name)return flash('Enter a sport name.');
   const existing=state.sports.find(s=>norm(s.name)===norm(name));
   if(existing)return flash(existing.removed?'This sport was removed. Restore it in Settings → Reference library → Sports.':'This sport already exists.');
-  const fields=uniq($('sportFields').value.split('\n').map(field=>field.trim()).filter(Boolean));
-  const sport={id:uid(),name,fields,footballStyle:$('useTeamScores').checked};
+  const fields=uniq(fieldsInput.value.split('\n').map(field=>field.trim()).filter(Boolean));
+  const sport={id:uid(),name,fields,footballStyle:teamsInput.checked,scoreFormat:formatInput.value,scoreUnit:scoreUnit(templateName())};
   save.disabled=true;
   state.sports.push(sport);
   try{await persist()}catch(error){
