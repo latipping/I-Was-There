@@ -28,7 +28,8 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 @media screen {
   :root {
     overflow-x:hidden;
-    overflow-x:clip;
+    -webkit-text-size-adjust:100%;
+    text-size-adjust:100%;
     background:var(--paper);
     --paper:#faf9f5;
     --white:#fffefa;
