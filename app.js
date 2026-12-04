@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.13', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.14', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -165,11 +165,12 @@ function cleanMergeField(key,value){
   ?number.replace(/\B(?=(\d{3})+(?!\d))/g,','):value;
 }
 const displayEventFields=e=>Object.entries(e.fields||{}).filter(([key,value])=>key!=='Research status'&&value).map(([key,value])=>[key,cleanMergeField(key,value)]);
-const activeSports=()=>state.sports.filter(sport=>!sport.removed);
-const selectableSports=current=>state.sports.filter(sport=>!sport.removed||sport.name===current);
+const sportsInDisplayOrder=()=>[...state.sports].sort((a,b)=>Number(norm(a.name)==='other')-Number(norm(b.name)==='other'));
+const activeSports=()=>sportsInDisplayOrder().filter(sport=>!sport.removed);
+const selectableSports=current=>sportsInDisplayOrder().filter(sport=>!sport.removed||sport.name===current);
 function sportsForRecords(current){
  const recorded=new Set(state.events.map(event=>event.sport));
- return state.sports.filter(sport=>!sport.removed||recorded.has(sport.name)||sport.name===current).map(sport=>sport.name);
+ return sportsInDisplayOrder().filter(sport=>!sport.removed||recorded.has(sport.name)||sport.name===current).map(sport=>sport.name);
 }
 function splitCompetitionStage(value){
  const name=String(value??'').trim();
@@ -759,7 +760,7 @@ function wireResearchModels(){
 }
 function manageRefs(kind){let title=kind==='teams'?'Teams':kind==='grounds'?'Grounds':'Competitions';modal(title,`<input id="manageSearch" placeholder="Search ${title.toLowerCase()}…" type="search"><button class="primary full spaced" id="manageAdd">＋ Add new</button><div id="manageList" class="pickerlist"></div><small id="manageCount"></small>`);const update=()=>{let q=norm($('manageSearch').value),items=list(kind).filter(x=>!q||norm([x.name,x.sport,x.city,x.league,x.aliases].join(' ')).includes(q)).sort((a,b)=>a.name.localeCompare(b.name));$('manageList').innerHTML=items.slice(0,120).map(x=>`<button type="button" class="pickitem" data-manage-id="${esc(x.id)}">${esc(x.name)}<small>${esc([x.sport,x.city,x.league,x.season].filter(Boolean).join(' · '))}</small></button>`).join('');$('manageCount').textContent=items.length+' references found'+(items.length>120?' · narrow your search':'')};$('manageSearch').oninput=update;$('manageAdd').onclick=()=>referenceEditor(kind,null,activeSports()[0]?.name,()=>{settings();manageRefs(kind)},$('manageSearch').value);$('manageList').onclick=ev=>{let b=ev.target.closest('[data-manage-id]');if(b)referenceEditor(kind,ref(kind,b.dataset.manageId),'Football',()=>{settings();manageRefs(kind)})};update()}
 function manageSports(){
- const sports=activeSports(),removed=state.sports.filter(sport=>sport.removed);
+ const sports=activeSports(),removed=sportsInDisplayOrder().filter(sport=>sport.removed);
  modal('Sports',`<div class="stack">${sports.map(sport=>`<div class="row between"><button type="button" class="pickitem grow" data-act="edit-sport" data-id="${esc(sport.id)}">${esc(sport.name)}<small>${esc(sportFields(sport.name).join(' · '))}</small></button>${button('Remove','sport-remove','plain',`data-id="${esc(sport.id)}" aria-label="Remove ${esc(sport.name)}" ${sports.length===1?'disabled':''}`)}</div>`).join('')}</div>${button('＋ Add sport','add-sport','primary full spaced')}${removed.length?`<h3 class="spaced">Removed sports</h3><div class="stack">${removed.map(sport=>`<div class="row between"><span>${esc(sport.name)}</span>${button('Restore','sport-restore','secondary',`data-id="${esc(sport.id)}" aria-label="Restore ${esc(sport.name)}"`)}</div>`).join('')}</div>`:''}`);
 }
 async function setSportRemoved(id,removed,control){
