@@ -44,6 +44,7 @@ const IWTBookPDF=(()=>{
     await block(`${String(i+1).padStart(3,'0')}  ·  ${e.sport||'Sport'}  ·  ${e.date||'Date unknown'}`,{size:10,bold:true,color:GOLD,gap:8});
     await block(e.title,{size:compact?20:25,bold:true,serif:true,color:GREEN,gap:7});await block(e.teams,{bold:true,color:GREEN});await block(e.result,{size:compact?18:29,bold:true,serif:true,color:GREEN});await block(e.meta,{color:MUTED});if(e.days)await block('Days attended: '+e.days);if(e.companions)await block('With '+e.companions);
     for(const [k,v] of Object.entries(e.fields||{}))if(v)await block(k+': '+v);
+    if(e.games?.length){await room(42);await block('More matches at this event',{bold:true,color:GREEN,size:14});for(const game of e.games)await block(game)}
     if(e.notes){await room(42);await block('My memories',{bold:true,color:GREEN,size:14,gap:4});await block(e.notes,{size:12,gap:10})}
     for(const p of e.photos||[]){if(cancelled())throw Error('PDF creation cancelled.');let img=await loadPhoto(p.data);if(!img||!img.naturalWidth||!img.naturalHeight){unreadable++;await block(`[${p.category||'Photograph'}: preview unavailable; original retained in archive]`,{size:10,color:MUTED});continue}
      let scale=Math.min((W-2*M)/img.naturalWidth,(compact?180:330)/img.naturalHeight),w=img.naturalWidth*scale,h=img.naturalHeight*scale;await room(h+42);ctx.fillStyle='#f4f3ed';ctx.fillRect(M,y,W-2*M,h);ctx.drawImage(img,(W-w)/2,y,w,h);y+=h+5;await block([p.category,p.caption].filter(Boolean).join(' · ')||'Photograph',{size:10,color:MUTED,gap:12});img.src='';}
