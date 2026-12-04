@@ -169,7 +169,7 @@ const sportsInDisplayOrder=()=>[...state.sports].sort((a,b)=>Number(norm(a.name)
 const activeSports=()=>sportsInDisplayOrder().filter(sport=>!sport.removed);
 const selectableSports=current=>sportsInDisplayOrder().filter(sport=>!sport.removed||sport.name===current);
 function sportsForRecords(current){
- const recorded=new Set(state.events.map(event=>event.sport));
+ const recorded=new Set(state.events.flatMap(event=>[event.sport,...eventGames(event).map(game=>game.sport)]));
  return sportsInDisplayOrder().filter(sport=>!sport.removed||recorded.has(sport.name)||sport.name===current).map(sport=>sport.name);
 }
 function splitCompetitionStage(value){
@@ -198,7 +198,7 @@ function setEventCompetition(e,name,stage=''){
  if(stage)e.stage=stage;
 }
 function competitionFilters(current){
- const ids=uniq([current,...state.events.map(event=>competitionDetails(event).id)].filter(Boolean));
+ const ids=uniq([current,...state.events.flatMap(event=>[event,...eventGames(event)].map(match=>competitionDetails(match).id))].filter(Boolean));
  return ids.map(id=>ref('competitions',id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
 }
 const sportFields=s=>(state.sports.find(x=>x.name===s)?.fields||['Details']).filter(field=>norm(field)!=='half time score');
@@ -226,22 +226,66 @@ const matchDivision=e=>e.division==='women'||(e.division!=='men'&&[e.home,e.away
 const eventTeamIds=e=>[e.home,e.away,...(e.participants||[]),...eventGames(e).flatMap(game=>[game.home,game.away])];
 function gameLine(game,sport){
  const heading=memoryHeading({...game,sport:game.sport||sport});
- return [heading.title,heading.teams,heading.result,game.sport!==sport?game.sport:'',divisions[matchDivision(game)],game.date&&displayDate(game.date)].filter(Boolean).join(' · ');
+ const competition=competitionDetails(game);
+ return [heading.title,heading.teams,heading.result,game.sport!==sport?game.sport:'',
+  divisions[matchDivision(game)],game.date&&displayDate(game.date),competition.name,competition.stage].filter(Boolean).join(' · ');
+}
+function gameDescription(game,sport){
+ return [gameLine(game,sport),...displayEventFields(game).map(([name,value])=>`${name}: ${value}`)].join('\n');
+}
+function hasGameDetails(game){
+ return Boolean(game.home||game.away||game.date||game.title?.trim()||game.result?.trim()||
+  game.competition||game.stage?.trim()||displayEventFields(game).length);
 }
 function divisionSwitch(match,gameId=''){
  return `<div class="pills spaced" role="group" aria-label="Team category">${Object.entries(divisions).map(([key,label])=>`<button type="button" class="pill ${matchDivision(match)===key?'active':''}" data-act="match-division" data-id="${esc(gameId)}" data-division="${key}" aria-pressed="${matchDivision(match)===key}">${label}</button>`).join('')}</div>`;
 }
+const openGameCards=new WeakSet();
 function renderEventGames(){
  const area=$('eventGames');
  if(!area)return;
- area.innerHTML=eventGames(draft).map((game,index)=>`<section class="card" data-game-card="${esc(game.id)}"><div class="row between"><h3>Additional match ${index+1}</h3>${button('Remove match','game-remove','plain',`data-id="${esc(game.id)}"`)}</div>${divisionSwitch(game,game.id)}<div class="grid2">${['home','away'].map((field,i)=>`<div><label for="game-${esc(game.id)}-${field}">${i?'Away / second side':'Home / first side'}</label>${button(esc(teamName(game[field])||'Choose team / competitor'),'game-pick','secondary full',`id="game-${esc(game.id)}-${field}" data-id="${esc(game.id)}" data-field="${field}" aria-label="${i?'Away / second side':'Home / first side'}: ${esc(teamName(game[field])||'Choose team / competitor')}"`)}</div>`).join('')}</div><label for="game-${esc(game.id)}-title">Match title (optional)</label><input id="game-${esc(game.id)}-title" data-game-field="title" value="${esc(game.title)}" placeholder="e.g. Women’s singles semi-final"><div class="grid2"><div><label for="game-${esc(game.id)}-result">Score / result</label><input id="game-${esc(game.id)}-result" data-game-field="result" value="${esc(game.result)}" placeholder="e.g. 2–1"></div><div><label for="game-${esc(game.id)}-date">Date (optional)</label><input id="game-${esc(game.id)}-date" data-game-field="date" value="${esc(dateEntry(game.date))}" placeholder="DD/MM/YYYY"></div></div></section>`).join('');
- area.oninput=ev=>{
-  const field=ev.target.dataset.gameField;
-  if(!field)return;
-  const game=eventGames(draft).find(g=>g.id===ev.target.closest('[data-game-card]').dataset.gameCard);
-  game[field]=field==='date'?parseDateEntry(ev.target.value):ev.target.value;
-  dirty=true;
- };
+ const games=eventGames(draft);
+ area.innerHTML=games.map((game,index)=>{
+  const prefix=`game-${game.id}-`,field=esc(prefix),id=esc(game.id);
+  const sport=game.sport||draft.sport,competition=competitionDetails(game);
+  const match={...game,sport};
+  return `<details class="card" data-game-card="${id}" ${openGameCards.has(game)?'open':''}>
+   <summary>Additional match ${index+1}${game.title||game.home||game.away?` · ${esc(eventTitle(match))}`:''}</summary>
+   <label for="${field}sport">Sport</label><select id="${field}sport" data-game-field="sport">${selectableSports(sport).map(choice=>`<option ${choice.name===sport?'selected':''}>${esc(choice.name)}</option>`).join('')}</select>
+   <label for="${field}date">Date (optional)</label><input id="${field}date" data-game-field="date" value="${esc(dateEntry(game.date))}" placeholder="DD/MM/YYYY">
+   ${divisionSwitch(game,game.id)}
+   <div class="grid2">${['home','away'].map((side,i)=>{
+    const label=i?'Away / second side':'Home / first side';
+    return `<div><label for="${field}${side}">${label}</label>${button(esc(teamName(game[side])||'Choose team / competitor'),'game-pick','secondary full',`id="${field}${side}" data-id="${id}" data-kind="teams" data-field="${side}"`)}</div>`;
+   }).join('')}</div>
+   <label for="${field}title">Match title (optional)</label><input id="${field}title" data-game-field="title" value="${esc(game.title)}" placeholder="e.g. Women’s singles semi-final">
+   ${matchResearchControls(match,game.id)}
+   <label for="${field}competition">Competition</label>${button(esc(competition.name||'Choose or add competition'),'game-pick','refpick',`id="${field}competition" data-id="${id}" data-kind="competitions" data-field="competition"`)}
+   <label for="${field}stage">Stage (optional)</label><input id="${field}stage" data-game-field="stage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final">
+   ${scoreFields(match,prefix)}
+   ${extraMatchFields(match,prefix)}
+   ${button('Remove match','game-remove','plain spaced',`data-id="${id}"`)}
+  </details>`;
+ }).join('');
+ for(const game of games){
+  const prefix=`game-${game.id}-`;
+  const card=$(prefix+'sport').closest('[data-game-card]');
+  card.ontoggle=()=>{if(!card.isConnected)return;if(card.open)openGameCards.add(game);else openGameCards.delete(game)};
+  wireScoreFields(game,prefix,game.sport||draft.sport);
+  wireExtraMatchFields(game,card);
+  $(prefix+'sport').onchange=ev=>{
+   Object.assign(game,{sport:ev.target.value,home:'',away:'',competition:'',stage:''});
+   dirty=true;renderEventGames();$(prefix+'sport').focus();
+  };
+  card.addEventListener('input',ev=>{
+   const field=ev.target.dataset.gameField;
+   if(!field||field==='sport')return;
+   game[field]=field==='date'?parseDateEntry(ev.target.value):ev.target.value;
+   dirty=true;
+  });
+  $(prefix+'date').onblur=ev=>{if(dateValid(game.date))ev.target.value=dateEntry(game.date)};
+ }
+ renderResearch();
 }
 function eventTeams(e,separator=' v '){
  const sides=uniq([teamName(e.home),teamName(e.away)].filter(Boolean));
@@ -324,9 +368,9 @@ function footballSeason(e){
 }
 const seasonLabel=start=>`${start}–${Number(start)+1}`;
 function matches(e,f){
- if((f.year&&!e.date?.startsWith(f.year))||(f.season&&footballSeason(e)!==f.season)||(f.sport&&e.sport!==f.sport)||(f.team&&!eventTeamIds(e).includes(f.team))||(f.status&&e.status!==f.status)||(f.competition&&competitionDetails(e).id!==f.competition))return false;
+ if((f.year&&!e.date?.startsWith(f.year))||(f.season&&footballSeason(e)!==f.season)||(f.sport&&e.sport!==f.sport&&!eventGames(e).some(game=>game.sport===f.sport))||(f.team&&!eventTeamIds(e).includes(f.team))||(f.status&&e.status!==f.status)||(f.competition&&competitionDetails(e).id!==f.competition&&!eventGames(e).some(game=>competitionDetails(game).id===f.competition)))return false;
  const q=norm(f.q);
- return !q||norm([eventTitle(e),eventTeams(e),eventGames(e).map(game=>gameLine(game,e.sport)).join(' '),e.date,e.sport,e.notes,e.result,groundName(e.venue),competitionDetails(e).name,competitionDetails(e).stage,e.companions].join(' ')).includes(q);
+ return !q||norm([eventTitle(e),eventTeams(e),eventGames(e).map(game=>gameDescription(game,e.sport)).join(' '),e.date,e.sport,e.notes,e.result,groundName(e.venue),competitionDetails(e).name,competitionDetails(e).stage,e.companions].join(' ')).includes(q);
 }
 function options(a,sel,placeholder='All'){return `<option value="">${esc(placeholder)}</option>`+a.map(v=>{let x=typeof v==='string'?{id:v,name:v}:v;return `<option value="${esc(x.id)}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`}).join('')}
 function teamFilters(es){return uniq(es.flatMap(eventTeamIds)).filter(Boolean).map(id=>ref('teams',id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));}
@@ -379,10 +423,10 @@ function numericScores(result,home,away){
  const plain=String(result??'').match(/^(\d*)\s*[-–—−:]\s*(\d*)$/);
  return plain?plain.slice(1):namedNumericScore(result,home,away);
 }
-function scoreFields(e){
+function scoreFields(e,prefix='e'){
  const cricket=scoreFormat(e.sport)==='innings';
  const paired=cricket||usesNumericScores(e.sport);
- if(!paired)return `<label for="eResult">Result</label><input id="eResult" value="${esc(e.result)}" placeholder="e.g. winner or finishing time">`;
+ if(!paired)return `<label for="${esc(prefix)}Result">Result</label><input id="${esc(prefix)}Result" value="${esc(e.result)}" placeholder="e.g. winner or finishing time">`;
  const result=String(e.result??'');
  const scores=cricket
   ? result.match(/^(\d[^–]*|)\s+–\s+(\d[^–]*|)$/)?.slice(1)
@@ -391,14 +435,10 @@ function scoreFields(e){
  const unit=cricket?'innings':scoreUnit(e.sport);
  const placeholder=cricket?'e.g. 245/8 & 190':'e.g. 2';
  const keyboard=cricket?'text':'numeric';
- return `<div class="grid2"><div><label for="eHomeScore">${esc(teamName(e.home)||(usesTeamFields(e.sport)?'Home / first team':'First competitor'))} · ${unit}</label><input id="eHomeScore" inputmode="${keyboard}" value="${esc(home)}" placeholder="${placeholder}"></div><div><label for="eAwayScore">${esc(teamName(e.away)||(usesTeamFields(e.sport)?'Away / other team':'Other competitor'))} · ${unit}</label><input id="eAwayScore" inputmode="${keyboard}" value="${esc(away)}" placeholder="${placeholder}"></div></div>${cricket?'<small>Enter runs/wickets for each innings. Use &amp; between innings, and add overs or declarations if known.</small>':''}<label for="eResult">Other result (instead of scores)</label><input id="eResult" value="${esc(scores?'':e.result)}" placeholder="e.g. ${cricket?'draw or match abandoned':'2–2, won on penalties'}">`;
+ return `<div class="grid2"><div><label for="${esc(prefix)}HomeScore">${esc(teamName(e.home)||(usesTeamFields(e.sport)?'Home / first team':'First competitor'))} · ${unit}</label><input id="${esc(prefix)}HomeScore" inputmode="${keyboard}" value="${esc(home)}" placeholder="${placeholder}"></div><div><label for="${esc(prefix)}AwayScore">${esc(teamName(e.away)||(usesTeamFields(e.sport)?'Away / other team':'Other competitor'))} · ${unit}</label><input id="${esc(prefix)}AwayScore" inputmode="${keyboard}" value="${esc(away)}" placeholder="${placeholder}"></div></div>${cricket?'<small>Enter runs/wickets for each innings. Use &amp; between innings, and add overs or declarations if known.</small>':''}<label for="${esc(prefix)}Result">Other result (instead of scores)</label><input id="${esc(prefix)}Result" value="${esc(scores?'':e.result)}" placeholder="e.g. ${cricket?'draw or match abandoned':'2–2, won on penalties'}">`;
 }
-function edit(){const e=draft,competition=competitionDetails(e);
- if(competition.id!==e.competition){e.competition=competition.id;e.stage=competition.stage}
- const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open"><details class="spaced"><summary>Find match details</summary><div class="row spaced">${aiEnabled()?button('Search Gemini','gemini-match','primary')+button('Search ChatGPT','openai-match','secondary'):''}${e.sport==='Football'&&matchDivision(e)!=='women'?button('Search league archive','football-archive','secondary'):''}${button('Research on web','web-match','secondary')}</div>${aiEnabled()?'<p class="muted spaced">Gemini sends match details to Google. ChatGPT sends match details to OpenAI and uses web search. API usage may incur charges.</p>':''}${e.sport==='Football'?'<a class="source" href="https://www.11v11.com/" target="_blank" rel="noopener">Football archive (11v11)</a>':''}<div id="matchResearch" class="spaced"></div></details><div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${sportFields(e.sport).map((f,i)=>`<label for="extra${i}">${esc(f)}</label><input id="extra${i}" data-extra="${esc(f)}" value="${esc(cleanMergeField(f,e.fields?.[f])||'')}">`).join('')}</div><label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3 or 01/07/2026, 03/07/2026"><small>Enter event day numbers (e.g. 2 &amp; 3) or full dates separated by commas.</small></section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label><input id="eCompanions" value="${esc(e.companions)}" placeholder="Optional"><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div>${aiEnabled()?`<div class="row">${button('Send programme photo to Gemini','scan-programme','secondary')}</div><p class="muted spaced">Sends your first programme photo to Google.${config.grounding?' Google Search grounding may incur charges.':''}</p><div id="programmeResearch" class="spaced"></div>`:''}</section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
- const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes',eCompanions:'companions'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
- $('choosePhotos').onclick=()=>$('photosInput').click();
- const homeScore=$('eHomeScore'),awayScore=$('eAwayScore'),otherResult=$('eResult');
+function wireScoreFields(e,prefix='e',sport=e.sport){
+ const homeScore=$(prefix+'HomeScore'),awayScore=$(prefix+'AwayScore'),otherResult=$(prefix+'Result');
  otherResult.oninput=()=>{
   if(homeScore){homeScore.value='';awayScore.value=''}
   e.result=otherResult.value;dirty=true;
@@ -406,11 +446,30 @@ function edit(){const e=draft,competition=competitionDetails(e);
  if(homeScore)homeScore.oninput=awayScore.oninput=()=>{
   const home=homeScore.value.trim(),away=awayScore.value.trim();
   otherResult.value='';
-  e.result=home||away?home+(scoreFormat(e.sport)==='innings'?' – ':'–')+away:'';
+  e.result=home||away?home+(scoreFormat(sport)==='innings'?' – ':'–')+away:'';
   dirty=true;
  };
+}
+function extraMatchFields(e,prefix){
+ return sportFields(e.sport).map((field,index)=>{
+  const id=esc(prefix+index);
+  return `<label for="${id}">${esc(field)}</label><input id="${id}" data-extra="${esc(field)}" value="${esc(cleanMergeField(field,e.fields?.[field])||'')}">`;
+ }).join('');
+}
+function wireExtraMatchFields(e,container){
+ for(const input of container.querySelectorAll('[data-extra]')){
+  input.oninput=()=>{(e.fields??={})[input.dataset.extra]=input.value;dirty=true};
+ }
+}
+function edit(){const e=draft,competition=competitionDetails(e);
+ if(competition.id!==e.competition){e.competition=competition.id;e.stage=competition.stage}
+ const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open">${matchResearchControls(e)}<div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${extraMatchFields(e,'extra')}</div><label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3 or 01/07/2026, 03/07/2026"><small>Enter event day numbers (e.g. 2 &amp; 3) or full dates separated by commas.</small></section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label><input id="eCompanions" value="${esc(e.companions)}" placeholder="Optional"><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div>${aiEnabled()?`<div class="row">${button('Send programme photo to Gemini','scan-programme','secondary')}</div><p class="muted spaced">Sends your first programme photo to Google.${config.grounding?' Google Search grounding may incur charges.':''}</p><div id="programmeResearch" class="spaced"></div>`:''}</section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
+ const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes',eCompanions:'companions'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
+ $('choosePhotos').onclick=()=>$('photosInput').click();
+ wireScoreFields(e);
+ wireExtraMatchFields(e,$('extraFields'));
  $('eDate').onblur=()=>{if(dateValid(e.date))$('eDate').value=dateEntry(e.date)};
- $('eSport').onchange=async()=>{if($('eSport').value==='__new__'){$('eSport').value=e.sport;await addSport(true);return}if(e.sport!==$('eSport').value){e.sport=$('eSport').value;e.home='';e.away='';e.competition='';e.stage='';e.participants=[];dirty=true;edit()}};$('eStatus').onchange=()=>{e.status=$('eStatus').value;dirty=true};$('eDays').oninput=()=>{const value=$('eDays').value;attendanceInput.set(e,value);const parsed=parseAttendance(value);if(parsed)Object.assign(e,parsed);dirty=true};document.querySelectorAll('[data-extra]').forEach(x=>x.oninput=()=>{e.fields[x.dataset.extra]=x.value;dirty=true});$('eventForm').onsubmit=ev=>{ev.preventDefault();saveEvent()};$('photosInput').onchange=async()=>{const files=[...$('photosInput').files],cat=$('photoCategory').value;$('photosInput').value='';for(const f of files){try{if(!f.type.startsWith('image/')){flash('Choose a recognised image file.');continue}if(f.size>25*1024*1024){flash('Image too large (25 MB limit per file).');continue}let data=await readData(f);const fingerprint=await hashData(data);if(e.photos.some(p=>p.hash===fingerprint)){flash('This photograph is already attached.');continue}e.photos.push({id:uid(),category:cat,name:f.name,data,hash:fingerprint,caption:''});dirty=true}catch(err){fail(err)}}if(draft===e&&page==='add'){photoGallery();dupHint()}};photoGallery();videoList();suggestGrounds();dupHint();renderEventGames();renderResearch();}
+ $('eSport').onchange=async()=>{if($('eSport').value==='__new__'){$('eSport').value=e.sport;await addSport(true);return}if(e.sport!==$('eSport').value){e.sport=$('eSport').value;e.home='';e.away='';e.competition='';e.stage='';e.participants=[];dirty=true;edit()}};$('eStatus').onchange=()=>{e.status=$('eStatus').value;dirty=true};$('eDays').oninput=()=>{const value=$('eDays').value;attendanceInput.set(e,value);const parsed=parseAttendance(value);if(parsed)Object.assign(e,parsed);dirty=true};$('eventForm').onsubmit=ev=>{ev.preventDefault();saveEvent()};$('photosInput').onchange=async()=>{const files=[...$('photosInput').files],cat=$('photoCategory').value;$('photosInput').value='';for(const f of files){try{if(!f.type.startsWith('image/')){flash('Choose a recognised image file.');continue}if(f.size>25*1024*1024){flash('Image too large (25 MB limit per file).');continue}let data=await readData(f);const fingerprint=await hashData(data);if(e.photos.some(p=>p.hash===fingerprint)){flash('This photograph is already attached.');continue}e.photos.push({id:uid(),category:cat,name:f.name,data,hash:fingerprint,caption:''});dirty=true}catch(err){fail(err)}}if(draft===e&&page==='add'){photoGallery();dupHint()}};photoGallery();videoList();suggestGrounds();dupHint();renderEventGames();}
 function readData(f){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f)})}
 async function hashData(data){if(crypto?.subtle){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data.charCodeAt(i),16777619);return data.length+'-'+(h>>>0)}
 function photoGallery(){if(!$('photosGallery'))return;$('photosGallery').innerHTML=draft.photos.length?`<div class="gallery">${draft.photos.map(p=>`<div class="photo">${imageTag(p)||'<div class="thumb">▤</div>'}<small>${esc(p.category)}</small><button type="button" data-act="edit-photo" data-id="${esc(p.id)}">Edit label</button><button type="button" data-act="remove-photo" data-id="${esc(p.id)}">Remove</button></div>`).join('')}</div>`:'<p class="muted spaced">No photographs yet.</p>'}
@@ -419,9 +478,9 @@ function suggestGrounds(){if(!$('venueSuggestions'))return;const e=draft,yr=+Str
 function pair(e){return [e.home,e.away].filter(Boolean).sort().join('|')}
 function dupCandidates(e,events=state.events){return events.filter(x=>x.id!==e.id&&x.sport===e.sport).map(x=>{let score=0,reasons=[];let exactPhoto=e.photos?.some(p=>p.hash&&x.photos?.some(q=>q.hash===p.hash));if(exactPhoto){score+=8;reasons.push('same photograph')}let p=pair(e),q=pair(x);if(p&&q&&p===q&&e.home&&e.away){score+=5;reasons.push('same teams')}else if(e.title&&x.title&&norm(e.title)===norm(x.title)){score+=4;reasons.push('same event title')}else if(p&&q&&[e.home,e.away].filter(Boolean).some(id=>[x.home,x.away].includes(id))){score+=1;reasons.push('one team matches')}if(e.date&&x.date){if(e.date===x.date&&e.date.length===10){score+=5;reasons.push('same date')}else if(e.date.startsWith(x.date)||x.date.startsWith(e.date)){score+=2;reasons.push('matching approximate date')}else if(e.date.slice(0,4)===x.date.slice(0,4)){score+=1;reasons.push('same year')}else if(!exactPhoto)score-=5}if(e.venue&&e.venue===x.venue){score++;reasons.push('same venue')}if(e.competition&&e.competition===x.competition)score++;return {event:x,score,reasons}}).filter(x=>x.score>=7).sort((a,b)=>b.score-a.score)}
 function dupHint(){if(!$('dupHint'))return;const ds=dupCandidates(draft);$('dupHint').innerHTML=ds.length?`<div class="notice warn">Possible existing memory: <b>${esc(eventTitle(ds[0].event))}</b> · ${esc(displayDate(ds[0].event.date))}. We’ll ask before saving.</div>`:''}
-function validateEvent(e){if(!dateValid(e.date))throw Error('Enter a valid date as DD/MM/YYYY, MM/YYYY or YYYY.');if(attendanceInput.has(e)&&!parseAttendance(attendanceInput.get(e)))throw Error('Enter day numbers like 2 & 3, or valid full dates like 26/05/1982.');if(eventGames(e).some(game=>!dateValid(game.date)||(!game.home&&!game.away&&!game.title.trim()&&!game.result.trim())))throw Error('Give each additional match teams, a title or a result, and check its date.');if(!e.home&&!e.away&&!e.title&&!e.notes&&!e.photos.length&&!e.date&&!eventGames(e).length)throw Error('Enter at least one detail or photograph to start a memory.');}
+function validateEvent(e){if(!dateValid(e.date))throw Error('Enter a valid date as DD/MM/YYYY, MM/YYYY or YYYY.');if(attendanceInput.has(e)&&!parseAttendance(attendanceInput.get(e)))throw Error('Enter day numbers like 2 & 3, or valid full dates like 26/05/1982.');if(eventGames(e).some(game=>!dateValid(game.date)||!hasGameDetails(game)))throw Error('Give each additional match teams, a title or a result, and check its date.');if(!e.home&&!e.away&&!e.title&&!e.notes&&!e.photos.length&&!e.date&&!eventGames(e).length)throw Error('Enter at least one detail or photograph to start a memory.');}
 async function saveEvent(skipDup=false){try{validateEvent(draft);const ds=dupCandidates(draft);if(ds.length&&!skipDup){duplicateDialog(draft,ds);return}await commitEvent(draft)}catch(e){fail(e)}}
-async function commitEvent(e){for(const key of ['Attendance figure','Goalscorers'])if(e.fields?.[key])e.fields[key]=cleanMergeField(key,e.fields[key]);e.updatedAt=new Date().toISOString();e.attendanceDates=uniq(eventDates(e)).sort();
+async function commitEvent(e){for(const match of [e,...eventGames(e)])for(const key of ['Attendance figure','Goalscorers'])if(match.fields?.[key])match.fields[key]=cleanMergeField(key,match.fields[key]);e.updatedAt=new Date().toISOString();e.attendanceDates=uniq(eventDates(e)).sort();
  const pending=draft&&pendingGroundLocations.get(draft);
  const ground=pending?.id===e.venue?ref('grounds',e.venue):null;
  const applyLocation=groundNeedsLocation(ground);
@@ -502,7 +561,7 @@ function addSport(forDraft=false){
   }
  };
 }
-let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if(!e){nav('archive',{force:true});return}const heading=memoryHeading(e),competition=competitionDetails(e);main.innerHTML=`${button('‹ All memories','archive','plain')}<div class="card detail-summary"><div class="row between"><span class="eyebrow">${esc(e.sport)} · ${esc(displayDate(e.date))}</span><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span></div><h1 class="detailtitle spaced">${esc(heading.title)}</h1>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([matchDivision(e)==='women'?divisions.women:'',competition.name,competition.stage,groundName(e.venue)].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p class="muted">Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<div class="spaced"><small>${esc(k)}</small><div>${esc(v)}</div></div>`).join('')}<div class="row spaced">${button('Edit memory','edit-event','primary',`data-id="${esc(e.id)}"`)}${future(e)?button('I was there!','mark-attended','secondary',`data-id="${esc(e.id)}"`):''}${future(e)&&e.date?.length===10?button('Add to calendar','calendar-event','secondary',`data-id="${esc(e.id)}"`):''}</div></div>${eventGames(e).length?`<section class="card"><h2>More matches at this event</h2><ul class="links">${eventGames(e).map(game=>`<li>${esc(gameLine(game,e.sport))}</li>`).join('')}</ul></section>`:''}<section class="card"><h2>My memories</h2>${e.companions?`<small>With ${esc(e.companions)}</small>`:''}<p style="white-space:pre-wrap" class="spaced">${esc(e.notes||'No recollections added yet.')}</p></section><section class="card"><h2>Programme & photographs</h2>${e.photos?.length?e.photos.map(p=>`<figure style="margin:14px 0">${imageTag(p,'detailphoto')||'<p class="muted">This image format is not previewable on this browser; the original is retained.</p>'}<figcaption class="muted">${esc(p.category)}${p.caption?' · '+esc(p.caption):''}</figcaption>${button('Save original','download-photo','plain',`data-id="${esc(p.id)}"`)}</figure>`).join(''):'<p class="muted spaced">No photographs added yet.</p>'}</section><section class="card"><h2>Relive the action</h2>${e.videos?.length?`<ul class="links">${e.videos.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">▶ ${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:'<p class="muted">No footage linked yet.</p>'}<a class="secondary spaced" href="${esc(ytSearchURL(e))}" target="_blank" rel="noopener">Search YouTube</a></section>${e.sources?.length?`<section class="card"><h2>Links</h2><ul class="links">${e.sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul></section>`:''}<div class="row">${button('Delete memory','delete-event','danger',`data-id="${esc(e.id)}"`)}</div>`}
+let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if(!e){nav('archive',{force:true});return}const heading=memoryHeading(e),competition=competitionDetails(e);main.innerHTML=`${button('‹ All memories','archive','plain')}<div class="card detail-summary"><div class="row between"><span class="eyebrow">${esc(e.sport)} · ${esc(displayDate(e.date))}</span><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span></div><h1 class="detailtitle spaced">${esc(heading.title)}</h1>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([matchDivision(e)==='women'?divisions.women:'',competition.name,competition.stage,groundName(e.venue)].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p class="muted">Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<div class="spaced"><small>${esc(k)}</small><div>${esc(v)}</div></div>`).join('')}<div class="row spaced">${button('Edit memory','edit-event','primary',`data-id="${esc(e.id)}"`)}${future(e)?button('I was there!','mark-attended','secondary',`data-id="${esc(e.id)}"`):''}${future(e)&&e.date?.length===10?button('Add to calendar','calendar-event','secondary',`data-id="${esc(e.id)}"`):''}</div></div>${eventGames(e).length?`<section class="card"><h2>More matches at this event</h2><ul class="links">${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport))}</span></li>`).join('')}</ul></section>`:''}<section class="card"><h2>My memories</h2>${e.companions?`<small>With ${esc(e.companions)}</small>`:''}<p style="white-space:pre-wrap" class="spaced">${esc(e.notes||'No recollections added yet.')}</p></section><section class="card"><h2>Programme & photographs</h2>${e.photos?.length?e.photos.map(p=>`<figure style="margin:14px 0">${imageTag(p,'detailphoto')||'<p class="muted">This image format is not previewable on this browser; the original is retained.</p>'}<figcaption class="muted">${esc(p.category)}${p.caption?' · '+esc(p.caption):''}</figcaption>${button('Save original','download-photo','plain',`data-id="${esc(p.id)}"`)}</figure>`).join(''):'<p class="muted spaced">No photographs added yet.</p>'}</section><section class="card"><h2>Relive the action</h2>${e.videos?.length?`<ul class="links">${e.videos.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">▶ ${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:'<p class="muted">No footage linked yet.</p>'}<a class="secondary spaced" href="${esc(ytSearchURL(e))}" target="_blank" rel="noopener">Search YouTube</a></section>${e.sources?.length?`<section class="card"><h2>Links</h2><ul class="links">${e.sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul></section>`:''}<div class="row">${button('Delete memory','delete-event','danger',`data-id="${esc(e.id)}"`)}</div>`}
 function calendar(e){let d=e.date.replace(/-/g,''),end=new Date(e.date+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+1);const icsEsc=v=>String(v||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');download(new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//I Was There//EN\r\nBEGIN:VEVENT\r\nUID:${e.id}@iwasthere\r\nDTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}\r\nDTSTART;VALUE=DATE:${d}\r\nDTEND;VALUE=DATE:${end.toISOString().slice(0,10).replace(/-/g,'')}\r\nSUMMARY:${icsEsc(eventTitle(e))}\r\nLOCATION:${icsEsc(groundName(e.venue))}\r\nDESCRIPTION:Check actual match time with the club. Remember to photograph your programme.\r\nBEGIN:VALARM\r\nTRIGGER:-PT9H\r\nACTION:DISPLAY\r\nDESCRIPTION:Matchday\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`],{type:'text/calendar'}),'matchday.ics');flash('Calendar file created. Confirm the time in your calendar.');}
 const ukMapBounds=[[49.8,-8.7],[60.9,2.2]];
 function grounds(){const view=mapObj?{center:mapObj.getCenter(),zoom:mapObj.getZoom()}:null;const batch=25;let shown=0;let f={year:mapYear,sport:mapSport,team:mapTeam,status:'attended'},es=state.events.filter(e=>matches(e,f)),counts=new Map();for(let e of es){if(e.venue)counts.set(e.venue,(counts.get(e.venue)||0)+eventCount(e))}let gs=[...counts].map(([id,count])=>({...ref('grounds',id),id,count})).sort((a,b)=>b.count-a.count);let locs=gs.filter(g=>g.lat!==null&&g.lon!==null&&Number.isFinite(g.lat)&&Number.isFinite(g.lon)),years=uniq(state.events.filter(attended).map(e=>e.date?.slice(0,4)).filter(Boolean)).sort().reverse();main.innerHTML=`<h1 class="grounds-title">Grounds passport</h1><div class="grid3 stats"><div><strong>${showNumber(gs.length)}</strong><span>Grounds</span></div><div><strong>${showNumber(es.length)}</strong><span>Events</span></div><div><strong>${showNumber([...counts.values()].reduce((a,b)=>a+b,0))}</strong><span>Visits / days</span></div></div><div class="card"><div class="grid2"><div><label for="mapYear" style="margin-top:0">Year</label><select id="mapYear">${options(years,mapYear,'All years')}</select></div><div><label for="mapSport" style="margin-top:0">Sport</label><select id="mapSport">${options(sportsForRecords(mapSport),mapSport,'All sports')}</select></div></div><label for="mapTeam">Team</label><select id="mapTeam">${options(teamFilters(state.events.filter(attended)),mapTeam,'All teams')}</select><div class="pills spaced"><button class="pill ${mapMode==='pins'?'active':''}" data-act="map-mode" data-id="pins">Pins</button><button class="pill ${mapMode==='heat'?'active':''}" data-act="map-mode" data-id="heat">Heat map</button><button class="pill ${mapMode==='frequency'?'active':''}" data-act="map-mode" data-id="frequency">Visit counts</button></div><div id="mapCanvas" class="mapbox spaced" aria-label="Map of grounds visited"></div><div id="mapCaption" class="muted spaced">${locs.length} mapped grounds · ${gs.length-locs.length} need coordinates</div><div id="fitVisitedGrounds" hidden><button type="button" class="plain">Fit visited grounds</button></div></div><h2 class="section-title">Grounds visited</h2>${gs.length?'<div id="visitedGrounds"></div><button type="button" class="secondary full spaced" id="moreVisitedGrounds" hidden>Load more grounds</button>':'<div class="empty"><b>Your passport is empty</b>Record an attended event and select its ground to add it to the map.</div>'}`;
@@ -615,7 +674,7 @@ function exportPage(){let es;const seasons=uniq(state.events.map(footballSeason)
  };$('bookTitle').oninput=()=>bookTitle=$('bookTitle').value;$('bookStyle').onchange=()=>bookStyle=$('bookStyle').value;update()}
 function exportEvents(){let es=state.events.filter(e=>matches(e,exportFilter)&&exportSelection.has(e.id)).sort((a,b)=>(a.date||'').localeCompare(b.date||''));if(!es.length)throw Error('Select at least one event to export.');return es}
 let bookRequest=null, bookFile=null, bookUrl=null, bookGeneration=0;
-function previewBook(){releaseBook();let es=exportEvents(),photos=$('includePhotos').checked,title=bookTitle.trim()||'My Sporting Life',dates=es.map(e=>e.date?.slice(0,4)).filter(Boolean),range=exportFilter.season?seasonLabel(exportFilter.season):dates.length?`${dates[0]}${dates[0]===dates[dates.length-1]?'':' – '+dates[dates.length-1]}`:'';const entries=es.map(e=>({e,heading:memoryHeading(e),competition:competitionDetails(e)}));let pages=entries.map(({e,heading,competition},i)=>`<article class="bookpage" ${bookStyle==='catalogue'?'style="break-after:auto;padding:7mm 0;border-bottom:1px solid #dedbd0"':''}><div class="eyebrow">${String(i+1).padStart(3,'0')} · ${esc(e.sport)} · ${esc(displayDate(e.date))}</div><h2>${esc(heading.title)}</h2>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p>Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${e.companions?`<p>With ${esc(e.companions)}</p>`:''}${displayEventFields(e).map(([k,v])=>`<p><b>${esc(k)}:</b> ${esc(v)}</p>`).join('')}${eventGames(e).length?`<h3>More matches at this event</h3><ul>${eventGames(e).map(game=>`<li>${esc(gameLine(game,e.sport))}</li>`).join('')}</ul>`:''}${e.notes?`<h3 class="spaced">My memories</h3><p>${esc(e.notes)}</p>`:''}${photos&&e.photos?.length?`<div class="bookphotos">${e.photos.map(p=>`<figure>${imageTag(p,'','Photograph')||'<p>Original photograph retained in backup.</p>'}</figure>`).join('')}</div>`:''}</article>`);bookRequest={title,range,style:bookStyle,events:entries.map(({e,heading,competition})=>({...heading,sport:e.sport,date:displayDate(e.date),meta:[groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '),days:attendedDays(e).join(', '),companions:e.companions,fields:Object.fromEntries(displayEventFields(e)),games:eventGames(e).map(game=>gameLine(game,e.sport)),notes:e.notes,photos:photos?(e.photos||[]):[]}))};$('bookPrint').innerHTML=`<div class="booktoolbar"><div class="row">${button('‹ Back to export','close-book','secondary')}${button('Create PDF','create-pdf','primary','id="createPdf"')}</div><div id="pdfStatus" role="status" class="muted">Create a PDF file, then save it to Files or share it. The final A4 page breaks may differ from this screen preview.</div><div class="row" id="pdfActions" hidden></div></div><div class="bookcover"><div class="eyebrow" style="color:#dfc99c">I WAS THERE</div><h1>${esc(title)}</h1><p>${esc(range)}</p><p>${es.length} sporting memories</p></div>${pages.join('')}`;document.body.classList.add('bookpreview');window.scrollTo(0,0)}
+function previewBook(){releaseBook();let es=exportEvents(),photos=$('includePhotos').checked,title=bookTitle.trim()||'My Sporting Life',dates=es.map(e=>e.date?.slice(0,4)).filter(Boolean),range=exportFilter.season?seasonLabel(exportFilter.season):dates.length?`${dates[0]}${dates[0]===dates[dates.length-1]?'':' – '+dates[dates.length-1]}`:'';const entries=es.map(e=>({e,heading:memoryHeading(e),competition:competitionDetails(e)}));let pages=entries.map(({e,heading,competition},i)=>`<article class="bookpage" ${bookStyle==='catalogue'?'style="break-after:auto;padding:7mm 0;border-bottom:1px solid #dedbd0"':''}><div class="eyebrow">${String(i+1).padStart(3,'0')} · ${esc(e.sport)} · ${esc(displayDate(e.date))}</div><h2>${esc(heading.title)}</h2>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p>Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${e.companions?`<p>With ${esc(e.companions)}</p>`:''}${displayEventFields(e).map(([k,v])=>`<p><b>${esc(k)}:</b> ${esc(v)}</p>`).join('')}${eventGames(e).length?`<h3>More matches at this event</h3><ul>${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport))}</span></li>`).join('')}</ul>`:''}${e.notes?`<h3 class="spaced">My memories</h3><p>${esc(e.notes)}</p>`:''}${photos&&e.photos?.length?`<div class="bookphotos">${e.photos.map(p=>`<figure>${imageTag(p,'','Photograph')||'<p>Original photograph retained in backup.</p>'}</figure>`).join('')}</div>`:''}</article>`);bookRequest={title,range,style:bookStyle,events:entries.map(({e,heading,competition})=>({...heading,sport:e.sport,date:displayDate(e.date),meta:[groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '),days:attendedDays(e).join(', '),companions:e.companions,fields:Object.fromEntries(displayEventFields(e)),games:eventGames(e).map(game=>gameDescription(game,e.sport)),notes:e.notes,photos:photos?(e.photos||[]):[]}))};$('bookPrint').innerHTML=`<div class="booktoolbar"><div class="row">${button('‹ Back to export','close-book','secondary')}${button('Create PDF','create-pdf','primary','id="createPdf"')}</div><div id="pdfStatus" role="status" class="muted">Create a PDF file, then save it to Files or share it. The final A4 page breaks may differ from this screen preview.</div><div class="row" id="pdfActions" hidden></div></div><div class="bookcover"><div class="eyebrow" style="color:#dfc99c">I WAS THERE</div><h1>${esc(title)}</h1><p>${esc(range)}</p><p>${es.length} sporting memories</p></div>${pages.join('')}`;document.body.classList.add('bookpreview');window.scrollTo(0,0)}
 async function createBookFile(){
  if(!bookRequest)return;const run=++bookGeneration,req=bookRequest,btn=$('createPdf');btn.disabled=true;btn.textContent='Creating PDF…';$('pdfActions').hidden=true;if(bookUrl)URL.revokeObjectURL(bookUrl);bookUrl=null;bookFile=null;
  try{const r=await IWTBookPDF.generate(req,n=>{if(run===bookGeneration&&$('pdfStatus'))$('pdfStatus').textContent=`Creating PDF · ${n} page${n===1?'':'s'} prepared…`},()=>run!==bookGeneration);if(run!==bookGeneration)return;
@@ -631,7 +690,7 @@ async function shareBookFile(){if(!bookFile)return;try{await navigator.share({fi
 function releaseBook(){bookGeneration++;if(bookUrl)URL.revokeObjectURL(bookUrl);bookUrl=null;bookFile=null;bookRequest=null;}
 function closeBook(){releaseBook();document.body.classList.remove('bookpreview');$('bookPrint').innerHTML='';window.scrollTo(0,0)}
 const csvHead=['Event ID','Sport','Date','Attendance status','Title','Home / first team','Away / second team','Competition','Ground','Town','Latitude','Longitude','Result','Attendance dates','Companions','Memories','Sport-specific details','Programme and photo filenames','Video links','Links','Team category','Additional matches','Stage'];
-function eventRows(es){return es.map(e=>[e.id,e.sport,e.date,statuses[e.status],e.title,teamName(e.home),teamName(e.away),competitionDetails(e).name,groundName(e.venue),ref('grounds',e.venue)?.city,ref('grounds',e.venue)?.lat,ref('grounds',e.venue)?.lon,e.result,attendedDays(e,date=>date).join('; '),e.companions,e.notes,displayEventFields(e).map(([k,v])=>`${k}: ${v}`).join('\n'),(e.photos||[]).map(p=>`${p.category}: ${p.name}`).join('\n'),(e.videos||[]).map(v=>v.url).join('\n'),(e.sources||[]).map(v=>v.url).join('\n'),divisions[matchDivision(e)],eventGames(e).map(game=>gameLine(game,e.sport)).join('\n'),competitionDetails(e).stage])}
+function eventRows(es){return es.map(e=>[e.id,e.sport,e.date,statuses[e.status],e.title,teamName(e.home),teamName(e.away),competitionDetails(e).name,groundName(e.venue),ref('grounds',e.venue)?.city,ref('grounds',e.venue)?.lat,ref('grounds',e.venue)?.lon,e.result,attendedDays(e,date=>date).join('; '),e.companions,e.notes,displayEventFields(e).map(([k,v])=>`${k}: ${v}`).join('\n'),(e.photos||[]).map(p=>`${p.category}: ${p.name}`).join('\n'),(e.videos||[]).map(v=>v.url).join('\n'),(e.sources||[]).map(v=>v.url).join('\n'),divisions[matchDivision(e)],eventGames(e).map(game=>gameDescription(game,e.sport)).join('\n'),competitionDetails(e).stage])}
 function csvCell(v){let s=String(v??'');if(/^[\t\r\n ]*[=+\-@]/.test(s)&&!/^[-+]?\d+(\.\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function download(blob,filename){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 function csvExport(){download(new Blob(['\ufeff'+[csvHead,...eventRows(exportEvents())].map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'I-Was-There-'+today()+'.csv');flash('Spreadsheet exported.')}
@@ -644,7 +703,7 @@ function workbook(sheets){const hdr='<?xml version="1.0" encoding="UTF-8" standa
 function xlsxExport(){let es=exportEvents(),groundIds=uniq(es.map(e=>e.venue).filter(Boolean)),teamIds=uniq(es.flatMap(e=>[e.home,e.away]).filter(Boolean)),photos=es.flatMap(e=>(e.photos||[]).map(p=>[e.id,eventTitle(e),p.category,p.name,p.caption])),videos=es.flatMap(e=>(e.videos||[]).map(v=>[e.id,eventTitle(e),v.title,v.url]));let sheets=[{name:'Events',rows:[csvHead,...eventRows(es)]},{name:'Grounds',rows:[['Ground ID','Name','Town','Latitude','Longitude'],...groundIds.map(id=>{let g=ref('grounds',id)||{};return [id,g.name,g.city,g.lat,g.lon]})]},{name:'Teams',rows:[['Team ID','Name','Sport','League'],...teamIds.map(id=>{let t=ref('teams',id)||{};return [id,t.name,t.sport,t.league]})]},{name:'Photos',rows:[['Event ID','Event','Category','Original filename','Caption'],...photos]},{name:'Videos',rows:[['Event ID','Event','Title','URL'],...videos]}];download(workbook(sheets),'I-Was-There-'+today()+'.xlsx');flash('Excel workbook exported.')}
 function archivePayload(){return {format:'IWasThereArchive',version:1,appVersion:VERSION,exportedAt:new Date().toISOString(),collection:structuredCloneSafe(state)}}
 async function exportBackup(){await saveQueue.catch(()=>{});let filename='I-Was-There-backup-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.json',blob=new Blob([JSON.stringify(archivePayload())],{type:'application/json'});let shared=false;if(typeof File!=='undefined'&&navigator.share&&navigator.canShare){let file=new File([blob],filename,{type:'application/json'});if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'I Was There backup'});shared=true}catch(e){if(e.name==='AbortError')return;}}}if(!shared)download(blob,filename);config.lastManual=new Date().toISOString();cfg();if(page==='settings')settings();flash('Backup exported. Choose iCloud Drive / I Was There in Files. Confirm that the file exists.');}
-function validateArchive(a){if(a?.format!=='IWasThereArchive'||a.version!==1||!a.collection)throw Error('This is not a supported I Was There backup.');let s=a.collection;for(let k of ['sports','teams','competitions','grounds','links','events','favourites'])if(!Array.isArray(s[k]))throw Error('Backup is incomplete: '+k);for(let k of ['sports','teams','competitions','grounds','links','events']){if(s[k].some(x=>!x||typeof x.id!=='string')||new Set(s[k].map(x=>x.id)).size!==s[k].length)throw Error('Backup has invalid or duplicate '+k+' IDs.')}for(const e of s.events){if(typeof e.sport!=='string'||!Array.isArray(e.photos)||!Array.isArray(e.videos)||!Array.isArray(e.sources)||typeof e.fields!=='object'||!e.fields||!dateValid(e.date)||eventDates(e).some(d=>typeof d!=='string'||d.length!==10||!dateValid(d)))throw Error('Invalid event in backup.');if(e.attendanceDayNumbers!==undefined&&(!Array.isArray(e.attendanceDayNumbers)||e.attendanceDayNumbers.some(day=>!Number.isInteger(day)||day<1||day>999)))throw Error('Invalid attendance day numbers in backup.');if(e.games!==undefined&&(!Array.isArray(e.games)||e.games.some(game=>!game||['id','title','home','away','date','result'].some(key=>typeof game[key]!=='string')||!dateValid(game.date))))throw Error('Invalid additional match in backup.');if(e.photos.some(p=>typeof p.data!=='string'||!/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)))throw Error('Invalid photo in backup.')}return s}
+function validateArchive(a){if(a?.format!=='IWasThereArchive'||a.version!==1||!a.collection)throw Error('This is not a supported I Was There backup.');let s=a.collection;for(let k of ['sports','teams','competitions','grounds','links','events','favourites'])if(!Array.isArray(s[k]))throw Error('Backup is incomplete: '+k);for(let k of ['sports','teams','competitions','grounds','links','events']){if(s[k].some(x=>!x||typeof x.id!=='string')||new Set(s[k].map(x=>x.id)).size!==s[k].length)throw Error('Backup has invalid or duplicate '+k+' IDs.')}for(const e of s.events){if(typeof e.sport!=='string'||!Array.isArray(e.photos)||!Array.isArray(e.videos)||!Array.isArray(e.sources)||typeof e.fields!=='object'||!e.fields||!dateValid(e.date)||eventDates(e).some(d=>typeof d!=='string'||d.length!==10||!dateValid(d)))throw Error('Invalid event in backup.');if(e.attendanceDayNumbers!==undefined&&(!Array.isArray(e.attendanceDayNumbers)||e.attendanceDayNumbers.some(day=>!Number.isInteger(day)||day<1||day>999)))throw Error('Invalid attendance day numbers in backup.');if(e.games!==undefined&&(!Array.isArray(e.games)||e.games.some(game=>!game||['id','title','home','away','date','result'].some(key=>typeof game[key]!=='string')||!dateValid(game.date)||['sport','competition','stage'].some(key=>game[key]!==undefined&&typeof game[key]!=='string')||(game.fields!==undefined&&(!game.fields||typeof game.fields!=='object'||Array.isArray(game.fields))))))throw Error('Invalid additional match in backup.');if(e.photos.some(p=>typeof p.data!=='string'||!/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)))throw Error('Invalid photo in backup.')}return s}
 function restoredState(incoming,merge){if(!merge){return {...structuredCloneSafe(incoming),revision:Math.max(state.revision||0,incoming.revision||0)}}let out=structuredCloneSafe(state);for(const k of ['sports','teams','competitions','grounds','links'])for(const x of incoming[k])if(!out[k].some(y=>y.id===x.id))out[k].push(x);out.favourites=uniq([...out.favourites,...incoming.favourites]);let added=0,merged=0;for(const x of incoming.events){let i=out.events.findIndex(y=>y.id===x.id);if(i<0){out.events.push(x);added++}else{out.events[i]=mergeEvents(out.events[i],x);merged++}}out.revision=Math.max(state.revision||0,incoming.revision||0);return out}
 async function offerRestore(a){let incoming=validateArchive(a);modal('Restore a collection',`<div class="notice">Backup contains ${incoming.events.length} events and ${incoming.events.reduce((n,e)=>n+e.photos.length,0)} photographs. Exported ${esc(a.exportedAt||'date unknown')}.</div><p class="muted">Merge preserves your existing records and combines matching IDs. You can review similar matches afterwards. Replace removes your current collection, so make a separate backup first.</p><div class="stack spaced"><button class="primary" id="restoreMerge">Merge with this device</button><button class="danger" id="restoreReplace">Replace this device’s collection</button></div>`);const go=async merge=>{if(!merge&&!confirm('Replace all records on this device? Your existing cloud backup will not be changed until you explicitly back up again.'))return;let before=state;try{state=restoredState(incoming,merge);applyVenueCatalogue(state);config.auto=false;cfg();await persist();closeModal();nav('home',{force:true});flash('Collection restored. Review duplicates and re-enable auto backup when ready.')}catch(e){state=before;fail(e)}};$('restoreMerge').onclick=()=>go(true);$('restoreReplace').onclick=()=>go(false)}
 function cloudURL(){let base=config.endpoint.trim();if(!base&&/^https?:$/.test(location.protocol))base=location.origin+location.pathname.replace(/[^/]*$/,'');if(!base)return '';try{const u=new URL(base,location.href);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))return '';return u.href.replace(/\/$/,'')+'/api/backup'}catch{return ''}}
@@ -822,7 +881,7 @@ function duplicates(){
 function parseCSV(text){let rows=[],row=[],v='',quoted=false;for(let i=0;i<text.length;i++){let c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){v+='"';i++}else if(c==='"')quoted=false;else v+=c}else if(c==='"'&&v==='')quoted=true;else if(c===','){row.push(v);v=''}else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(v);if(row.some(x=>x!==''))rows.push(row);row=[];v=''}else v+=c}if(quoted)throw Error('CSV contains an unclosed quoted field.');row.push(v);if(row.some(x=>x!==''))rows.push(row);return rows}
 function ensureReference(kind,sport,n,extra={}){n=String(n||'').trim();if(!n)return '';let item=list(kind).find(x=>norm(x.name)===norm(n)&&(kind==='grounds'||x.sport===sport)&&(kind!=='teams'||!extra.division||teamDivision(x)===extra.division));if(item)return item.id;let id=uid();state[kind].push({id,name:n,...(kind==='grounds'?{city:'',lat:null,lon:null}:{sport}),...extra});return id}
 async function importCSV(text){let rows=parseCSV(text.replace(/^\ufeff/,''));if(rows.length<2)throw Error('CSV must have column headings and at least one event.');let headers=rows.shift().map(norm),fields=['date','home first team','home','away second team','away','title','sport'];if(!headers.some(h=>fields.includes(h)))throw Error('CSV needs recognised headings such as Date, Home, Away, Title or Sport.');modal('Import spreadsheet',`<div class="notice">${rows.length} rows found. Existing event IDs will be skipped; likely duplicates will be kept for review. No records are automatically removed.</div><button class="primary full" id="confirmCSV">Import these records</button>`);$('confirmCSV').onclick=async()=>{let previous=structuredCloneSafe(state),added=0,skipped=0;try{for(const r of rows){let get=(...names)=>{for(const n of names){let i=headers.indexOf(norm(n));if(i>=0&&r[i])return r[i].replace(/^'(?=[=+\-@])/,'')}return ''};let id=get('Event ID');if(id&&state.events.some(e=>e.id===id)){skipped++;continue}let sport=get('Sport')||'Football';let s=state.sports.find(x=>norm(x.name)===norm(sport));if(!s){s={id:uid(),name:sport,fields:['Details']};state.sports.push(s)}let e=newEvent('attended');if(id)e.id=id;e.sport=s.name;e.date=get('Date');let m=e.date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)e.date=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;if(!dateValid(e.date)){e.notes='Original date: '+e.date+'\n';e.date=''}e.title=get('Title','Event');e.home=ensureReference('teams',e.sport,get('Home / first team','Home','Home team'));e.away=ensureReference('teams',e.sport,get('Away / second team','Away','Away team'));setEventCompetition(e,get('Competition'),get('Stage','Round'));e.venue=ensureReference('grounds',e.sport,get('Ground','Venue'),{city:get('Town'),lat:get('Latitude')===''?null:Number(get('Latitude')),lon:get('Longitude')===''?null:Number(get('Longitude'))});e.result=get('Result','Score');e.companions=get('Companions');e.notes+=get('Memories','Notes');e.status=Object.keys(statuses).find(k=>norm(statuses[k])===norm(get('Attendance status','Status')))||'attended';Object.assign(e,parseAttendance(get('Attendance dates'),false));for(let u of get('Video links').split(/\r?\n/))if(safeUrl(u))e.videos.push({id:uid(),url:safeUrl(u),title:u});for(let u of get('Links','Research sources').split(/\r?\n/))if(safeUrl(u))e.sources.push({id:uid(),url:safeUrl(u),title:u});if(get('Sport-specific details'))e.fields['Imported details']=get('Sport-specific details');if(norm(get('Team category'))==='womens')e.division='women';if(get('Additional matches'))e.fields['Additional matches']=get('Additional matches');if(!e.title&&!e.home&&!e.away&&!e.notes&&!e.date){skipped++;continue}state.events.push(e);added++}await persist();closeModal();nav('archive',{force:true});flash(`${added} imported; ${skipped} skipped. Review possible duplicates.`);duplicates()}catch(err){state=previous;fail(err)}}}
-function matchQuery(e=draft){return [teamName(e.home),teamName(e.away),e.title,e.date,competitionDetails(e).name,competitionDetails(e).stage,matchDivision(e)==='women'?divisions.women:'',e.sport].filter(Boolean).join(' ')}
+function matchQuery(e=draft){return [teamName(e.home),teamName(e.away),e.title,e.date,groundName(e.venue),competitionDetails(e).name,competitionDetails(e).stage,matchDivision(e)==='women'?divisions.women:'',e.sport].filter(Boolean).join(' ')}
 function youtubeQuery(e){
  const teams=[teamName(e.home),teamName(e.away)].filter(Boolean);
  const title=e.title?.trim();
@@ -901,21 +960,37 @@ function orderResearchSources(sources){
 }
 function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources:orderResearchSources(sources),grounded:sources.length>0}}
 const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","stage":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Give the competition name alone, such as UEFA Champions League, and put matchday, round, or stage in stage, such as Matchday 3. For a simple numeric score, put only the home score and away score in result (for example 2-1, with no team names). Leave the title blank if it would only repeat the team names or score. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
+function matchResearchControls(match,gameId=''){
+ const scope=gameId?`data-game-id="${esc(gameId)}"`:'';
+ const football=match.sport==='Football';
+ return `<details class="spaced"><summary>Find match details</summary>
+ <div class="row spaced">${aiEnabled()?button('Search Gemini','gemini-match','primary',scope)+button('Search ChatGPT','openai-match','secondary',scope):''}
+ ${football?`<span data-men-league-search ${matchDivision(match)==='women'?'hidden':''}>${button('Search league archive','football-archive','secondary',scope)}</span>`:''}
+ ${button('Research on web','web-match','secondary',scope)}</div>
+ ${aiEnabled()?'<p class="muted spaced">Gemini sends match details to Google. ChatGPT sends match details to OpenAI and uses web search. API usage may incur charges.</p>':''}
+ ${football?'<a class="source" href="https://www.11v11.com/" target="_blank" rel="noopener">Football archive (11v11)</a>':''}
+ <div id="${gameId?`game-${esc(gameId)}-research`:'matchResearch'}" class="spaced" data-match-research></div></details>`;
+}
+function researchMatchInput(match){
+ return match===draft?match:{...match,sport:match.sport||draft.sport,date:match.date||draft.date,venue:draft.venue};
+}
 let researchJob=null;
 function renderResearch(){
  const match=$('matchResearch'),programme=$('programmeResearch');
  if(!match)return;
- match.replaceChildren();
+ for(const panel of main.querySelectorAll('[data-match-research]'))panel.replaceChildren();
  programme?.replaceChildren();
  const job=researchJob?.event===draft?researchJob:null;
+ const jobGameId=job?.match===draft?'':job?.match.id;
  for(const action of ['gemini-match','openai-match','scan-programme','football-archive']){
-  const control=main.querySelector(`[data-act="${action}"]`);
-  if(control)control.disabled=Boolean(job?.busy&&job.action===action);
+  for(const control of main.querySelectorAll(`[data-act="${action}"]`)){
+   control.disabled=Boolean(job?.busy&&job.action===action&&(control.dataset.gameId||'')===jobGameId);
+  }
  }
  if(!job)return;
- const panel=job.target==='programmeResearch'?programme:match;
+ const panel=job.target==='programmeResearch'?programme:job.match===draft?match:$(`game-${job.match.id}-research`);
  if(!panel)return;
- if(panel===match)match.closest('details').open=true;
+ if(panel!==programme)panel.closest('details').open=true;
  panel.innerHTML=job.html;
  for(const input of panel.querySelectorAll('[data-research-source]')){
   const index=Number(input.dataset.researchSource);
@@ -925,22 +1000,22 @@ function renderResearch(){
  panel.onclick=ev=>{
   const choice=ev.target.closest('[data-candidate]');
   if(!choice||researchJob!==job)return;
-  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources.filter((_,index)=>job.selectedSources.has(index)),job.locationSources);
+  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources.filter((_,index)=>job.selectedSources.has(index)),job.locationSources,job.match);
  };
 }
 function researchError(job,err){
- job.html=`<div class="notice warn" role="status">${esc(err.message||err)}</div><a class="secondary spaced" href="${esc(googleSearchURL(job.event))}" target="_blank" rel="noopener">Search the web instead</a>`;
+ job.html=`<div class="notice warn" role="status">${esc(err.message||err)}</div><a class="secondary spaced" href="${esc(googleSearchURL(job.input))}" target="_blank" rel="noopener">Search the web instead</a>`;
 }
-async function runResearch(action,lookup){
- if(researchJob?.busy&&researchJob.event===draft&&researchJob.action===action)return;
+async function runResearch(action,lookup,match=draft){
+ if(researchJob?.busy&&researchJob.event===draft&&researchJob.match===match&&researchJob.action===action)return;
  researchJob?.controller.abort();
  const controller=new AbortController();
  const target=action==='scan-programme'?'programmeResearch':'matchResearch';
- const job=researchJob={event:draft,action,target,controller,busy:true,html:'<p class="muted" role="status">Searching for match details…</p>'};
+ const job=researchJob={event:draft,match,input:researchMatchInput(match),action,target,controller,busy:true,html:'<p class="muted" role="status">Searching for match details…</p>'};
  renderResearch();
  const timeout=setTimeout(()=>controller.abort(),45000);
  try{
-  const result=await lookup(job.event,controller.signal);
+  const result=await lookup(job.input,controller.signal);
   if(researchJob!==job||draft!==job.event||page!=='add')return;
   showCandidates(job,result);
  }catch(err){
@@ -951,7 +1026,7 @@ async function runResearch(action,lookup){
   if(researchJob===job&&draft===job.event&&page==='add')renderResearch();
  }
 }
-function geminiLookup(scan=false){
+function geminiLookup(scan=false,match=draft){
  if(!aiEnabled())return;
  return runResearch(scan?'scan-programme':'gemini-match',async (e,signal)=>{
   const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference+(config.grounding?venueLocationPrompt(e):''))}];
@@ -967,9 +1042,9 @@ function geminiLookup(scan=false){
   }
   const parsed=parseGemini(await googleGemini(parts,signal));
   return {items:parsed.matches,sources:parsed.sources,locationSources:!scan&&config.grounding?parsed.sources:[],label:parsed.grounded?'Gemini · grounded search references supplied':'Gemini · unverified suggestions'};
- });
+ },match);
 }
-function openaiLookup(){
+function openaiLookup(match=draft){
  if(!aiEnabled())return;
  return runResearch('openai-match',async (e,signal)=>{
   if(!e.home&&!e.away&&!(e.title||'').trim())throw Error('Choose at least a team or enter an event title.');
@@ -1031,7 +1106,7 @@ function openaiLookup(){
    sources:orderResearchSources([...shownSources.values()]).slice(0,5),
    label:shownSources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
   };
- });
+ },match);
 }
 function showCandidates(job,{items,sources,label,locationSources=[]}){
  job.locationSources=locationSources;
@@ -1049,8 +1124,9 @@ function isTeamOnlyTitle(title,home,away){
   return words===first+between+second||words===second+between+first;
  });
 }
-function applyCandidate(match,sources,locationSources=[]){
- const e=draft;
+function applyCandidate(match,sources,locationSources=[],e=draft){
+ const additional=e!==draft;
+ if(additional&&!e.sport)e.sport=draft.sport;
  const text=key=>typeof match[key]==='string'?match[key].trim():'';
  const oldHome=teamName(e.home),oldAway=teamName(e.away);
  const oldTitleRepeatsTeams=isTeamOnlyTitle(e.title,oldHome,oldAway)||namedNumericScore(e.title,oldHome,oldAway);
@@ -1075,19 +1151,19 @@ function applyCandidate(match,sources,locationSources=[]){
  if(title&&!isTeamOnlyTitle(title,home,away)&&!namedNumericScore(title,home,away))e.title=title;
  else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away)||namedNumericScore(e.title,home,away))e.title='';
  const ground=text('ground');
- const addsLocation=ground&&applySuggestedGround(e,match,ground,text('town'),locationSources);
+ const addsLocation=!additional&&ground&&applySuggestedGround(e,match,ground,text('town'),locationSources);
  for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
   const value=text(key);
-  if(value)e.fields[field]=value;
+  if(value)(e.fields??={})[field]=value;
  }
- for(const source of sources)if(!e.sources.some(existing=>existing.url===source.url)){
-  e.sources.push({id:uid(),title:source.title,url:source.url});
+ for(const source of sources)if(!draft.sources.some(existing=>existing.url===source.url)){
+  draft.sources.push({id:uid(),title:source.title,url:source.url});
  }
  dirty=true;
  researchJob.items=null;
  researchJob.sources=null;
  researchJob.html=`<p class="muted" role="status">Match details updated. ${addsLocation?'The ground’s map location will be added when you save. ':''}Review them before saving.</p>`;
- edit();
+ if(additional){renderEventGames();videoList()}else edit();
 }
 const englishArchiveSource='https://github.com/seanelvidge/England-football-results';
 const archiveTeamAliases={
@@ -1099,10 +1175,11 @@ function leagueTeamKey(value){
  const key=norm(value).replace(/\butd\b/g,'united').replace(/ (?:fc|afc)$/,'');
  return archiveTeamAliases[key]||key;
 }
-async function footballArchiveLookup(){
+async function footballArchiveLookup(match=draft){
  return runResearch('football-archive',async (e,signal)=>{
   const {date}=e;
   const home=ref('teams',e.home),away=ref('teams',e.away);
+  if(matchDivision(e)==='women')throw Error('The league archive covers men’s football. Try web research for this match.');
   if((!home&&!away)||!date||!dateValid(date))throw Error('Choose a team and enter a valid match date, month or year.');
   const indexFile=await fetch('./data/english-league-index.json',{signal});
   if(!indexFile.ok)throw Error('The league archive index could not be loaded.');
@@ -1135,7 +1212,7 @@ async function footballArchiveLookup(){
    if(items.length===40)break;
   }
   return {items,sources,label:'English league archive · candidate fixtures'};
- });
+ },match);
 }
 function youtubeSearch(){let e=draft;const useWorker=config.useWorker&&cloudReady(),canSearch=useWorker||Boolean(youtubeKey.trim());modal('Find footage',`<p class="muted">Search for footage of this specific match, then save the correct link.</p><input id="ytQuery" value="${esc(youtubeQuery(e))}"><div class="stack spaced">${canSearch?'<button type="button" class="primary" id="ytInApp">Search videos in app</button>':''}<button type="button" class="${canSearch?'secondary':'primary'}" id="ytExternal">Open YouTube search</button><button class="secondary" data-act="video-add">Paste a video link</button></div><div id="ytResults"></div>`);$('ytExternal').onclick=()=>window.open(ytSearchURL(e,$('ytQuery').value.trim()),'_blank','noopener');if(!canSearch)return;const inApp=$('ytInApp');inApp.onclick=async()=>{let q=$('ytQuery').value.trim(),out=$('ytResults');out.innerHTML='<p class="muted spaced">Searching…</p>';try{let data;if(useWorker)data=await requestWorker('youtube',{query:q});else{let r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',maxResults:'15',q,key:youtubeKey}));data=await r.json();if(!r.ok)throw Error(data.error?.message||'YouTube search failed.')}if(!$('ytResults')||draft!==e)return;const hits=(data.items||[]).filter(x=>x.id?.videoId).map(x=>({id:x.id.videoId,title:x.snippet?.title||'Video',channel:x.snippet?.channelTitle||'',url:'https://www.youtube.com/watch?v='+encodeURIComponent(x.id.videoId)}));$('ytResults').innerHTML=hits.length?hits.map((v,i)=>`<div class="card"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a><p class="muted">${esc(v.channel)}</p><button class="primary full spaced" data-video-hit="${i}">Save this link</button></div>`).join(''):'<p class="muted spaced">No footage found. Try a different search.</p>';$('ytResults').onclick=ev=>{let b=ev.target.closest('[data-video-hit]');if(!b)return;let v=hits[+b.dataset.videoHit];if(!e.videos.some(x=>x.url===v.url))e.videos.push({id:uid(),title:v.title,url:v.url});dirty=true;videoList();b.textContent='Saved ✓';b.disabled=true;flash('Video link attached.')};}catch(err){if($('ytResults'))$('ytResults').innerHTML=`<div class="notice warn">${esc(err.message)}</div>`}}}
 function addEventLink(video=false){
@@ -1168,22 +1245,24 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'cancel-edit':nav('archive');break;
  case 'pick':picker(kind,b.dataset.field,{division:kind==='teams'?matchDivision(draft):undefined});break;
  case 'game-add':{
-  const game={id:uid(),sport:draft.sport,title:'',home:'',away:'',date:'',result:'',division:'men'};
+  const game={id:uid(),sport:draft.sport,title:'',home:'',away:'',date:'',result:'',division:'men',competition:'',stage:'',fields:{}};
+  openGameCards.add(game);
   draft.games=[...eventGames(draft),game];dirty=true;renderEventGames();
   $(`game-${game.id}-home`).focus();
   break;
  }
  case 'game-remove':{
   const game=eventGames(draft).find(g=>g.id===id);
-  if((game.title||game.home||game.away||game.date||game.result)&&!confirm('Remove this match from the event?'))break;
+  if(hasGameDetails(game)&&!confirm('Remove this match from the event?'))break;
+  if(researchJob?.match===game){researchJob.controller.abort();researchJob=null}
   draft.games=eventGames(draft).filter(g=>g.id!==id);dirty=true;renderEventGames();
   main.querySelector('[data-act="game-add"]').focus();
   break;
  }
  case 'game-pick':{
   const game=eventGames(draft).find(g=>g.id===id),field=b.dataset.field;
-  picker('teams',field,{sport:game.sport||draft.sport,current:game[field],division:matchDivision(game),callback:team=>{
-   game[field]=team;dirty=true;closeModal();renderEventGames();
+  picker(kind,field,{sport:game.sport||draft.sport,current:game[field],division:kind==='teams'?matchDivision(game):undefined,callback:reference=>{
+   game[field]=reference;dirty=true;closeModal();renderEventGames();
    $(`game-${id}-${field}`).focus();
   }});
   break;
@@ -1191,6 +1270,8 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'match-division':{
   const match=id?eventGames(draft).find(g=>g.id===id):draft;
   match.division=b.dataset.division;dirty=true;
+  const section=id?b.closest('[data-game-card]'):b.closest('.card');
+  section?.querySelector('[data-men-league-search]')?.toggleAttribute('hidden',match.division==='women');
   for(const control of b.parentElement.querySelectorAll('[data-division]')){
    const active=control.dataset.division===match.division;
    control.classList.toggle('active',active);control.setAttribute('aria-pressed',active);
@@ -1209,11 +1290,19 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'download-photo':{let p=state.events.find(x=>x.id===detailId)?.photos.find(p=>p.id===id);if(p){let r=await fetch(p.data);download(await r.blob(),p.name||'photograph.jpg')}break}
  case 'edit-photo':photoEdit(id);break;
  case 'remove-photo':if(confirm('Remove this photograph from the draft?')){draft.photos=draft.photos.filter(x=>x.id!==id);dirty=true;photoGallery();dupHint()}break;
- case 'web-match':window.open(googleSearchURL(draft),'_blank','noopener');break;
- case 'gemini-match':await geminiLookup(false);break;
- case 'openai-match':await openaiLookup();break;
+ case 'web-match':
+ case 'gemini-match':
+ case 'openai-match':
+ case 'football-archive':{
+  const match=b.dataset.gameId?eventGames(draft).find(game=>game.id===b.dataset.gameId):draft;
+  if(!match)break;
+  if(act==='web-match')window.open(googleSearchURL(researchMatchInput(match)),'_blank','noopener');
+  if(act==='gemini-match')await geminiLookup(false,match);
+  if(act==='openai-match')await openaiLookup(match);
+  if(act==='football-archive')await footballArchiveLookup(match);
+  break;
+ }
  case 'scan-programme':await geminiLookup(true);break;
- case 'football-archive':await footballArchiveLookup();break;
  case 'youtube-search':youtubeSearch();break;
  case 'video-add':addEventLink(true);break;
  case 'source-add':addEventLink();break;
