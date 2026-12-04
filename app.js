@@ -1063,10 +1063,23 @@ function preferredResearchSource({url,title}){
  }
  return false;
 }
-function orderResearchSources(sources){
- return sources.sort((a,b)=>Number(preferredResearchSource(b))-Number(preferredResearchSource(a)));
+const researchSourceLimit=5;
+function rankedResearchSources(sources){
+ const unique=new Map();
+ for(const source of sources){
+  const url=safeUrl(source.url);
+  if(url&&!unique.has(url))unique.set(url,{title:source.title||url,url});
+ }
+ return [...unique.values()].sort((a,b)=>Number(preferredResearchSource(b))-Number(preferredResearchSource(a)));
 }
-function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources:orderResearchSources(sources),grounded:sources.length>0}}
+function availableResearchSources(event,match,sources){
+ const gameId=match===event?'':match.id;
+ const saved=new Set(event.sources.filter(source=>(source.gameId||'')===gameId).map(source=>safeUrl(source.url)).filter(Boolean));
+ const attached=new Set(event.sources.map(source=>safeUrl(source.url)));
+ const remaining=Math.max(0,researchSourceLimit-saved.size);
+ return sources.filter(source=>!attached.has(source.url)).slice(0,remaining);
+}
+function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources,grounded:sources.length>0}}
 const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","stage":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Give the competition name alone, such as UEFA Champions League, and put matchday, round, or stage in stage, such as Matchday 3. For a simple numeric score, put only the home score and away score in result (for example 2-1, with no team names). Leave the title blank if it would only repeat the team names or score. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
 function matchResearchControls(match,gameId=''){
  const scope=gameId?`data-game-id="${esc(gameId)}"`:'';
@@ -1211,17 +1224,20 @@ function openaiLookup(match=draft){
   return {
    locationSources,
    items:result.matches.filter(match=>match&&typeof match==='object'&&!Array.isArray(match)).slice(0,5),
-   sources:orderResearchSources([...shownSources.values()]).slice(0,5),
+   sources:[...shownSources.values()],
    label:shownSources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
   };
  },match);
 }
 function showCandidates(job,{items,sources,label,locationSources=[]}){
+ const ranked=rankedResearchSources(sources);
+ const choices=items.length?availableResearchSources(job.event,job.match,ranked):[];
+ const links=choices.length?choices:ranked.slice(0,researchSourceLimit);
  job.locationSources=locationSources;
  job.items=items;
- job.sources=sources;
- job.selectedSources=new Set(sources.map((_,index)=>index));
- const references=sources.length?`<h3>Search references</h3>${items.length?'<p class="muted">Choose which links to keep with this memory.</p>':''}<ul class="links">${sources.map((source,index)=>`<li class="row">${items.length?`<input type="checkbox" data-research-source="${index}" aria-label="Keep ${esc(source.title||source.url)}">`:''}<a class="grow" href="${esc(safeUrl(source.url)||'#')}" target="_blank" rel="noopener">${esc(source.title||source.url)}</a></li>`).join('')}</ul>`:'';
+ job.sources=choices;
+ job.selectedSources=new Set(choices.map((_,index)=>index));
+ const references=links.length?`<h3>Search references</h3>${choices.length?'<p class="muted">Choose which links to keep with this memory.</p>':''}<ul class="links">${links.map((source,index)=>`<li class="row">${choices.length?`<input type="checkbox" data-research-source="${index}" aria-label="Keep ${esc(source.title)}">`:''}<a class="grow" href="${esc(source.url)}" target="_blank" rel="noopener">${esc(source.title)}</a></li>`).join('')}</ul>`:'';
  job.html=`<h3 role="status">${esc(label)}</h3>${references}${items.length?`<p class="muted">Check the source before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.stage,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}`;
 }
 function isTeamOnlyTitle(title,home,away,division){
@@ -1269,8 +1285,8 @@ function applyCandidate(match,sources,locationSources=[],e=draft){
   const value=text(key);
   if(value)(e.fields??={})[field]=value;
  }
- for(const source of sources)if(!draft.sources.some(existing=>existing.url===source.url)){
-  draft.sources.push({id:uid(),title:source.title,url:source.url});
+ for(const source of availableResearchSources(draft,e,sources)){
+  draft.sources.push({id:uid(),title:source.title,url:source.url,...(additional?{gameId:e.id}:{})});
  }
  dirty=true;
  researchJob.items=null;
