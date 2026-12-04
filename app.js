@@ -58,14 +58,18 @@ function parseDateEntry(value){
 }
 function dateEntry(d){if(!dateValid(d))return d||'';if(d?.length===10)return d.split('-').reverse().join('/');if(d?.length===7)return d.split('-').reverse().join('/');return d||''}
 const eventTitle=e=>e.title||[teamName(e.home),teamName(e.away)].filter(Boolean).join(' v ')||`${e.sport||'Sporting'} memory`;
-function eventTeams(e){
+function eventTeams(e,separator=' v '){
  const sides=uniq([teamName(e.home),teamName(e.away)].filter(Boolean));
  const others=uniq((Array.isArray(e.participants)?e.participants:[]).map(teamName).filter(name=>name&&!sides.includes(name)));
- return [sides.join(' v '),...others].filter(Boolean).join(' · ');
+ return [sides.join(separator),...others].filter(Boolean).join(' · ');
 }
 function memoryHeading(e){
  const teams=eventTeams(e),title=String(e.title??'').trim(),result=e.result||'';
- if(!title&&teams)return {title:[teams,result].filter(Boolean).join(' · '),teams:'',result:''};
+ if(!title&&teams){
+  const scores=numericScoreSports.includes(e.sport)?numericScores(result,teamName(e.home),teamName(e.away)):null;
+  const scoredFixture=e.home&&e.away&&e.home!==e.away&&scores?.every(Boolean);
+  return {title:scoredFixture?eventTeams(e,` ${scores.join('-')} `):[teams,result].filter(Boolean).join(' · '),teams:'',result:''};
+ }
  const sides=uniq([teamName(e.home),teamName(e.away)].filter(Boolean)).join(' v ');
  const titleWords=norm(title);
  const repeatedTeams=title&&(title===teams||(titleWords&&titleWords===norm(teams))||(teams===sides&&isTeamOnlyTitle(title,teamName(e.home),teamName(e.away))));
@@ -113,15 +117,29 @@ function archive(){
 function newEvent(status='attended'){return {id:uid(),sport:'Football',date:'',status,title:'',home:'',away:'',participants:[],competition:'',venue:'',result:'',fields:{},attendanceDates:[],notes:'',companions:'',photos:[],videos:[],sources:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}}
 function refButton(kind,field,label,chosen){const v=name(kind,chosen);return `<button type="button" class="refpick ${v?'':'emptyref'}" data-act="pick" data-kind="${kind}" data-field="${field}" id="pick-${field}">${esc(v||label)}</button>`}
 const teamSports=['Football','Cricket','Rugby union','Rugby league','Basketball','Hockey'];
+const numericScoreSports=teamSports.filter(sport=>sport!=='Cricket').concat(['Tennis','Snooker','Darts']);
+function namedNumericScore(result,home,away){
+ const named=String(result??'').match(/^(.+?)\s+(\d+)\s*[-–—−:]\s*(\d+)\s+(.+)$/);
+ const firstTeam=norm(home),secondTeam=norm(away);
+ if(!named||!firstTeam||!secondTeam||firstTeam===secondTeam)return null;
+ const [,first,firstScore,secondScore,second]=named;
+ if(norm(first)===firstTeam&&norm(second)===secondTeam)return [firstScore,secondScore];
+ if(norm(first)===secondTeam&&norm(second)===firstTeam)return [secondScore,firstScore];
+ return null;
+}
+function numericScores(result,home,away){
+ const plain=String(result??'').match(/^(\d*)\s*[-–—−:]\s*(\d*)$/);
+ return plain?plain.slice(1):namedNumericScore(result,home,away);
+}
 function scoreFields(e){
  const cricket=e.sport==='Cricket';
- const paired=teamSports.includes(e.sport)||['Tennis','Snooker','Darts'].includes(e.sport);
+ const paired=cricket||numericScoreSports.includes(e.sport);
  if(!paired)return `<label for="eResult">Result</label><input id="eResult" value="${esc(e.result)}" placeholder="e.g. winner or finishing time">`;
  const result=String(e.result??'');
  const scores=cricket
-  ? result.match(/^(\d[^–]*|)\s+–\s+(\d[^–]*|)$/)
-  : result.match(/^(\d*)\s*[-–—]\s*(\d*)$/);
- const [home,away]=[scores?.[1]?.trim()||'',scores?.[2]?.trim()||''];
+  ? result.match(/^(\d[^–]*|)\s+–\s+(\d[^–]*|)$/)?.slice(1)
+  : numericScores(result,teamName(e.home),teamName(e.away));
+ const [home='',away='']=scores?.map(score=>score.trim())||[];
  const unit=cricket?'innings':({Tennis:'sets',Snooker:'frames',Darts:'legs / sets'}[e.sport]||'score');
  const placeholder=cricket?'e.g. 245/8 & 190':'e.g. 2';
  const keyboard=cricket?'text':'numeric';
@@ -145,7 +163,7 @@ function edit(){const e=draft,isNew=!state.events.some(x=>x.id===e.id),teamSport
 function readData(f){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(f)})}
 async function hashData(data){if(crypto?.subtle){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data.charCodeAt(i),16777619);return data.length+'-'+(h>>>0)}
 function photoGallery(){if(!$('photosGallery'))return;$('photosGallery').innerHTML=draft.photos.length?`<div class="gallery">${draft.photos.map(p=>`<div class="photo">${imageTag(p)||'<div class="thumb">▤</div>'}<small>${esc(p.category)}</small><button type="button" data-act="edit-photo" data-id="${esc(p.id)}">Edit label</button><button type="button" data-act="remove-photo" data-id="${esc(p.id)}">Remove</button></div>`).join('')}</div>`:'<p class="muted spaced">No photographs yet.</p>'}
-function videoList(){if(!$('videoList'))return;$('videoList').innerHTML=`<ul class="links">${draft.videos.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a> ${button('Remove','video-remove','plain',`data-id="${esc(v.id)}"`)}</li>`).join('')}</ul>`;$('sourceList').innerHTML=draft.sources.length?`<div class="source">Research sources</div><ul class="links">${draft.sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:''}
+function videoList(){if(!$('videoList'))return;$('videoList').innerHTML=`<ul class="links">${draft.videos.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a> ${button('Remove','video-remove','plain',`data-id="${esc(v.id)}"`)}</li>`).join('')}</ul>`;$('sourceList').innerHTML=draft.sources.length?`<div class="source">Research sources</div><ul class="links">${draft.sources.map((v,index)=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a> ${button('Remove','source-remove','plain',`data-id="${index}"`)}</li>`).join('')}</ul>`:''}
 function suggestGrounds(){if(!$('venueSuggestions'))return;const e=draft,yr=+String(e.date||'').slice(0,4);const links=state.links.filter(l=>l.teamId===e.home||l.teamId===e.away).sort((a,b)=>Number(b.teamId===e.home)-Number(a.teamId===e.home));const active=links.filter(l=>!yr||((!l.from||yr>=+l.from)&&(!l.to||yr<=+l.to)));const ids=uniq((active.length?active:links).map(l=>l.groundId));$('venueSuggestions').innerHTML=ids.slice(0,6).map(id=>`<button class="pill" type="button" data-act="suggest-ground" data-id="${esc(id)}">${esc(groundName(id))}</button>`).join('')+(ids.length?'<small>Suggested from team history; confirm the actual venue.</small>':'')}
 function pair(e){return [e.home,e.away].filter(Boolean).sort().join('|')}
 function dupCandidates(e){return state.events.filter(x=>x.id!==e.id&&x.sport===e.sport).map(x=>{let score=0,reasons=[];let exactPhoto=e.photos?.some(p=>p.hash&&x.photos?.some(q=>q.hash===p.hash));if(exactPhoto){score+=8;reasons.push('same photograph')}let p=pair(e),q=pair(x);if(p&&q&&p===q&&e.home&&e.away){score+=5;reasons.push('same teams')}else if(e.title&&x.title&&norm(e.title)===norm(x.title)){score+=4;reasons.push('same event title')}else if(p&&q&&[e.home,e.away].filter(Boolean).some(id=>[x.home,x.away].includes(id))){score+=1;reasons.push('one team matches')}if(e.date&&x.date){if(e.date===x.date&&e.date.length===10){score+=5;reasons.push('same date')}else if(e.date.startsWith(x.date)||x.date.startsWith(e.date)){score+=2;reasons.push('matching approximate date')}else if(e.date.slice(0,4)===x.date.slice(0,4)){score+=1;reasons.push('same year')}else if(!exactPhoto)score-=5}if(e.venue&&e.venue===x.venue){score++;reasons.push('same venue')}if(e.competition&&e.competition===x.competition)score++;return {event:x,score,reasons}}).filter(x=>x.score>=7).sort((a,b)=>b.score-a.score)}
@@ -413,7 +431,7 @@ function orderResearchSources(sources){
  return sources.sort((a,b)=>Number(preferredResearchSource(b))-Number(preferredResearchSource(a)));
 }
 function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources:orderResearchSources(sources),grounded:sources.length>0}}
-const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Leave the title blank if it would only repeat the team names. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
+const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. For a simple numeric score, put only the home score and away score in result (for example 2-1, with no team names). Leave the title blank if it would only repeat the team names or score. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
 let researchJob=null;
 function renderResearch(){
  const match=$('matchResearch'),programme=$('programmeResearch');
@@ -429,10 +447,15 @@ function renderResearch(){
  const panel=job.target==='programmeResearch'?programme:match;
  if(panel===match)match.closest('details').open=true;
  panel.innerHTML=job.html;
+ for(const input of panel.querySelectorAll('[data-research-source]')){
+  const index=Number(input.dataset.researchSource);
+  input.checked=job.selectedSources.has(index);
+  input.onchange=()=>{if(input.checked)job.selectedSources.add(index);else job.selectedSources.delete(index)};
+ }
  panel.onclick=ev=>{
   const choice=ev.target.closest('[data-candidate]');
   if(!choice||researchJob!==job)return;
-  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources);
+  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources.filter((_,index)=>job.selectedSources.has(index)));
  };
 }
 function researchError(job,err){
@@ -532,7 +555,9 @@ function openaiLookup(){
 function showCandidates(job,{items,sources,label}){
  job.items=items;
  job.sources=sources;
- job.html=`<h3 role="status">${esc(label)}</h3>${items.length?`<p class="muted">Check the source before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}${sources.length?`<h3>Search references</h3><ul class="links">${sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:''}`;
+ job.selectedSources=new Set(sources.map((_,index)=>index));
+ const references=sources.length?`<h3>Search references</h3>${items.length?'<p class="muted">Choose which links to keep with this memory.</p>':''}<ul class="links">${sources.map((source,index)=>`<li class="row">${items.length?`<input type="checkbox" data-research-source="${index}" aria-label="Keep ${esc(source.title||source.url)}">`:''}<a class="grow" href="${esc(safeUrl(source.url)||'#')}" target="_blank" rel="noopener">${esc(source.title||source.url)}</a></li>`).join('')}</ul>`:'';
+ job.html=`<h3 role="status">${esc(label)}</h3>${references}${items.length?`<p class="muted">Check the source before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}`;
 }
 function isTeamOnlyTitle(title,home,away){
  const words=norm(title),first=norm(home),second=norm(away);
@@ -545,22 +570,25 @@ function isTeamOnlyTitle(title,home,away){
 function applyCandidate(match,sources){
  const e=draft;
  const text=key=>typeof match[key]==='string'?match[key].trim():'';
- const oldTitleRepeatsTeams=isTeamOnlyTitle(e.title,teamName(e.home),teamName(e.away));
+ const oldHome=teamName(e.home),oldAway=teamName(e.away);
+ const oldTitleRepeatsTeams=isTeamOnlyTitle(e.title,oldHome,oldAway)||namedNumericScore(e.title,oldHome,oldAway);
  const sport=text('sport');
  if(sport!==e.sport&&state.sports.some(s=>s.name===sport)){
   e.sport=sport;e.home='';e.away='';e.competition='';e.participants=[];
  }
  const date=parseDateEntry(text('date'));
  if(date&&dateValid(date))e.date=date;
- const result=text('result');
- if(result)e.result=result;
  for(const [field,kind] of [['home','teams'],['away','teams'],['competition','competitions']]){
   const value=text(field);
   if(value)e[field]=ensureReference(kind,e.sport,value);
  }
- const home=teamName(e.home),away=teamName(e.away),title=text('title');
- if(title&&!isTeamOnlyTitle(title,home,away))e.title=title;
- else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away))e.title='';
+ const home=teamName(e.home),away=teamName(e.away),title=text('title'),result=text('result');
+ if(result){
+  const scores=numericScoreSports.includes(e.sport)?numericScores(result,home,away):null;
+  e.result=scores?.every(Boolean)?scores.join('–'):result;
+ }
+ if(title&&!isTeamOnlyTitle(title,home,away)&&!namedNumericScore(title,home,away))e.title=title;
+ else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away)||namedNumericScore(e.title,home,away))e.title='';
  const ground=text('ground');
  if(ground)e.venue=ensureReference('grounds',e.sport,ground,{city:text('town'),lat:null,lon:null});
  for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
@@ -624,6 +652,7 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'football-match':await footballLookup();break;
  case 'youtube-search':youtubeSearch();break;
  case 'video-add':videoAdd();break;
+ case 'source-remove':draft.sources=draft.sources.filter((_,index)=>index!==Number(id));dirty=true;videoList();break;
  case 'video-remove':draft.videos=draft.videos.filter(v=>v.id!==id);dirty=true;videoList();break;
  case 'map-mode':mapMode=id;if(mapObj){try{mapObj.remove()}catch{}mapObj=null}grounds();break;
  case 'ground-memories':groundMemories(id);break;
