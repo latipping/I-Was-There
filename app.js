@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.9', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.10', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -23,7 +23,8 @@ function initial(){
 }
 // Apply this expansion once, including when an older backup replaces the catalogue.
 function applyVenueCatalogue(collection){
- if(collection.venueCatalogueVersion>=1)return false;
+ const version=collection.venueCatalogueVersion||0;
+ if(version>=2)return false;
  function addMissing(rows,item,matches){
   const existing=rows.find(row=>row.id===item.id||matches(row,item));
   if(existing)return existing;
@@ -32,25 +33,36 @@ function applyVenueCatalogue(collection){
  }
  const sameSportName=(a,b)=>norm(a.name)===norm(b.name)&&norm(a.sport)===norm(b.sport);
  const groundNames=ground=>[ground.name,...String(ground.aliases||'').split('|')].map(norm).filter(Boolean);
- for(const [name,{fields,competitions}] of Object.entries(SPORT_CATALOGUE)){
-  addMissing(collection.sports,{id:rid('sport','',name),name,fields:[...fields]},(a,b)=>norm(a.name)===norm(b.name));
-  for(const competition of competitions){
-   addMissing(collection.competitions,{id:rid('competition',name,competition),sport:name,name:competition},sameSportName);
+ function addTeam(sport,name,metadata={}){
+  const item={id:rid('team',sport,name),sport,name,...metadata};
+  return addMissing(collection.teams,item,(a,b)=>sameSportName(a,b)&&teamDivision(a)===teamDivision(b));
+ }
+ function addVenue(sport,[teamName,name,city,lat,lon,aliases='',from='',to='']){
+  const item={id:rid('ground',city,name),name,city,lat,lon,aliases,approx:true};
+  const names=groundNames(item);
+  const ground=addMissing(collection.grounds,item,(candidate)=>
+   (!norm(candidate.city)||norm(candidate.city)===norm(city))&&groundNames(candidate).some(n=>names.includes(n)));
+  const team=addTeam(sport,teamName);
+  if(!collection.links.some(link=>link.teamId===team.id&&link.groundId===ground.id)){
+   collection.links.push({id:rid('venue-link',team.id,ground.id),teamId:team.id,groundId:ground.id,from,to});
   }
  }
- for(const [sport,venues] of Object.entries(VENUE_CATALOGUE)){
-  for(const [teamName,name,city,lat,lon,aliases='',from='',to=''] of venues){
-   const item={id:rid('ground',city,name),name,city,lat,lon,aliases,approx:true};
-   const names=groundNames(item);
-   const ground=addMissing(collection.grounds,item,(candidate)=>
-    (!norm(candidate.city)||norm(candidate.city)===norm(city))&&groundNames(candidate).some(n=>names.includes(n)));
-   const team=addMissing(collection.teams,{id:rid('team',sport,teamName),sport,name:teamName},(a,b)=>sameSportName(a,b)&&teamDivision(a)===teamDivision(b));
-   if(!collection.links.some(link=>link.teamId===team.id&&link.groundId===ground.id)){
-    collection.links.push({id:rid('venue-link',team.id,ground.id),teamId:team.id,groundId:ground.id,from,to});
+ if(version<1){
+  for(const [name,{fields,competitions}] of Object.entries(SPORT_CATALOGUE)){
+   addMissing(collection.sports,{id:rid('sport','',name),name,fields:[...fields]},(a,b)=>norm(a.name)===norm(b.name));
+   for(const competition of competitions){
+    addMissing(collection.competitions,{id:rid('competition',name,competition),sport:name,name:competition},sameSportName);
    }
   }
+  for(const [sport,venues] of Object.entries(VENUE_CATALOGUE)){
+   for(const venue of venues)addVenue(sport,venue);
+  }
  }
- collection.venueCatalogueVersion=1;
+ for(const [sport,league,clubs] of NORTH_AMERICAN_TEAM_SEED){
+  for(const name of split(clubs))addTeam(sport,name,{league});
+ }
+ addVenue('American football',['Denver Broncos','Empower Field at Mile High','Denver',39.744,-105.020,'Invesco Field at Mile High|Sports Authority Field at Mile High','2001']);
+ collection.venueCatalogueVersion=2;
  return true;
 }
 let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
