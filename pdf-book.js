@@ -34,6 +34,45 @@ const IWTBookPDF=(()=>{
   async function room(n){if(!open)start();if(y+n>END){await finish();start()}}
   async function block(value,{size=12,bold=false,serif=false,color=INK,gap=5}={}){if(value===undefined||value===null||value==='')return;let f=font(size,bold,serif),lh=size*1.36;for(const l of wrap(value,W-2*M,f)){await room(lh);textAt(l,M,y,f,color);y+=lh}y+=gap;}
   function loadPhoto(data){return new Promise(resolve=>{if(!/^data:image\/[a-z0-9.+-]+;base64,/i.test(data||''))return resolve(null);const img=new Image(),timer=setTimeout(()=>resolve(null),15000);img.onload=()=>{clearTimeout(timer);resolve(img)};img.onerror=()=>{clearTimeout(timer);resolve(null)};img.src=data})}
+  async function photoGrid(photos,compact){
+   const gap=16,cellWidth=(W-2*M-gap)/2,maxHeight=compact?180:250;
+   const captionFont=font(10),lineHeight=13,maxCaptionLines=3;
+   for(let offset=0;offset<photos.length;offset+=4){
+    const cells=[];
+    for(const photo of photos.slice(offset,offset+4)){
+     if(cancelled())throw Error('PDF creation cancelled.');
+     const img=await loadPhoto(photo.data);
+     const label=[photo.category,photo.caption].filter(Boolean).join(' · ')||'Photograph';
+     if(!img||!img.naturalWidth||!img.naturalHeight){
+      unreadable++;
+      cells.push({w:0,h:0,lines:wrap(label+' · Preview unavailable. Original retained in archive.',cellWidth,captionFont)});
+      continue;
+     }
+     const scale=Math.min(cellWidth/img.naturalWidth,maxHeight/img.naturalHeight);
+     cells.push({img,w:img.naturalWidth*scale,h:img.naturalHeight*scale,lines:wrap(label,cellWidth,captionFont)});
+    }
+    const rows=[cells.slice(0,2),cells.slice(2)].filter(row=>row.length).map(row=>{
+     const imageHeight=Math.max(...row.map(cell=>cell.h));
+     const lines=Math.max(...row.map(cell=>Math.min(cell.lines.length,maxCaptionLines)));
+     return {row,imageHeight,height:imageHeight+6+lineHeight*lines+gap};
+    });
+    await room(rows.reduce((height,row)=>height+row.height,0));
+    for(const {row,imageHeight,height} of rows){
+     row.forEach((cell,column)=>{
+      const left=M+column*(cellWidth+gap);
+      if(cell.img){
+       ctx.drawImage(cell.img,left+(cellWidth-cell.w)/2,y,cell.w,cell.h);
+       cell.img.src='';
+      }
+      cell.lines.slice(0,maxCaptionLines).forEach((line,index)=>textAt(line,left,y+imageHeight+6+index*lineHeight,captionFont,MUTED));
+     });
+     y+=height;
+    }
+    for(const cell of cells){
+     if(cell.lines.length>maxCaptionLines)await block(cell.lines.slice(maxCaptionLines).join(' '),{size:10,color:MUTED});
+    }
+   }
+  }
   try{
    start(true);ctx.strokeStyle='#c7a65d';ctx.lineWidth=1.4;ctx.strokeRect(24,24,W-48,H-48);ctx.strokeRect(29,29,W-58,H-58);
    const centred=(str,top,f,color)=>{ctx.font=f;textAt(str,(W-ctx.measureText(str).width)/2,top,f,color)};
@@ -46,8 +85,7 @@ const IWTBookPDF=(()=>{
     for(const [k,v] of Object.entries(e.fields||{}))if(v)await block(k+': '+v);
     if(e.games?.length){await room(42);await block('More matches at this event',{bold:true,color:GREEN,size:14});for(const game of e.games)await block(game)}
     if(e.notes){await room(42);await block('My memories',{bold:true,color:GREEN,size:14,gap:4});await block(e.notes,{size:12,gap:10})}
-    for(const p of e.photos||[]){if(cancelled())throw Error('PDF creation cancelled.');let img=await loadPhoto(p.data);if(!img||!img.naturalWidth||!img.naturalHeight){unreadable++;await block(`[${p.category||'Photograph'}: preview unavailable; original retained in archive]`,{size:10,color:MUTED});continue}
-     let scale=Math.min((W-2*M)/img.naturalWidth,(compact?180:330)/img.naturalHeight),w=img.naturalWidth*scale,h=img.naturalHeight*scale;await room(h+42);ctx.fillStyle='#f4f3ed';ctx.fillRect(M,y,W-2*M,h);ctx.drawImage(img,(W-w)/2,y,w,h);y+=h+5;await block([p.category,p.caption].filter(Boolean).join(' · ')||'Photograph',{size:10,color:MUTED,gap:12});img.src='';}
+    await photoGrid(e.photos||[],compact);
     if(compact){if(y+14<=END){rule(y);y+=17}}else await finish();
    }
    if(open)await finish();if(cancelled())throw Error('PDF creation cancelled.');return {blob:makePDF(pages),pages:pages.length,unreadable};
