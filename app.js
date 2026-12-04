@@ -304,7 +304,7 @@ function drawMap(locs){
   marker.addTo(map).bindPopup(popup);
  }
  if(bounds.length===1)map.setView(bounds[0],12);else map.fitBounds(bounds,{padding:[25,25],maxZoom:12});
- caption.textContent=`${locs.length} mapped grounds · ${mapMode==='heat'?'Heat shading weighted by visits':'Tap a ground to see visit count'}. Seed coordinates are approximate.`;
+ caption.textContent=`${locs.length} mapped grounds · ${mapMode==='heat'?'Heat shading weighted by visits':'Tap a ground to see visit count'}.`;
  layer.addTo(map);
 }
 function groundMemories(id){
