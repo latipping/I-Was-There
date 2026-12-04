@@ -44,8 +44,8 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
   #nav {position:sticky;bottom:0;flex-shrink:0}
   .mast {background:var(--paper);color:var(--green);border-bottom:1px solid var(--line)}
   .brandname {font-size:21px;font-weight:700}
-  .headbtn {background:#edf1e9;border:0;color:var(--green)}
-  .crest {width:36px;height:36px;background:var(--green);border:0;border-radius:9px}
+  .crest,.headbtn {background:#edf1e9;border:0;color:var(--green)}
+  .crest {width:36px;height:36px}
   .headbtn {min-width:44px;height:44px;font-size:20px}
   h1 {font-size:32px;font-weight:650;overflow-wrap:anywhere}
   h2 {font-size:20px;font-weight:650;overflow-wrap:anywhere}
