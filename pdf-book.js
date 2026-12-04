@@ -35,7 +35,7 @@ const IWTBookPDF=(()=>{
   async function block(value,{size=12,bold=false,serif=false,color=INK,gap=5}={}){if(value===undefined||value===null||value==='')return;let f=font(size,bold,serif),lh=size*1.36;for(const l of wrap(value,W-2*M,f)){await room(lh);textAt(l,M,y,f,color);y+=lh}y+=gap;}
   function loadPhoto(data){return new Promise(resolve=>{if(!/^data:image\/[a-z0-9.+-]+;base64,/i.test(data||''))return resolve(null);const img=new Image(),timer=setTimeout(()=>resolve(null),15000);img.onload=()=>{clearTimeout(timer);resolve(img)};img.onerror=()=>{clearTimeout(timer);resolve(null)};img.src=data})}
   async function photoGrid(photos,compact){
-   const gap=16,cellWidth=(W-2*M-gap)/2,maxHeight=compact?180:268;
+   const gap=16,cellWidth=(W-2*M-gap)/2,maxHeight=compact?180:250;
    const captionFont=font(10),lineHeight=13,maxCaptionLines=3;
    for(let offset=0;offset<photos.length;offset+=4){
     const cells=[];
