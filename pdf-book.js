@@ -36,40 +36,27 @@ const IWTBookPDF=(()=>{
   function loadPhoto(data){return new Promise(resolve=>{if(!/^data:image\/[a-z0-9.+-]+;base64,/i.test(data||''))return resolve(null);const img=new Image(),timer=setTimeout(()=>resolve(null),15000);img.onload=()=>{clearTimeout(timer);resolve(img)};img.onerror=()=>{clearTimeout(timer);resolve(null)};img.src=data})}
   async function photoGrid(photos,compact){
    const gap=16,cellWidth=(W-2*M-gap)/2,maxHeight=compact?180:250;
-   const captionFont=font(10),lineHeight=13,maxCaptionLines=3;
    for(let offset=0;offset<photos.length;offset+=4){
     const cells=[];
     for(const photo of photos.slice(offset,offset+4)){
      if(cancelled())throw Error('PDF creation cancelled.');
      const img=await loadPhoto(photo.data);
-     const label=[photo.category,photo.caption].filter(Boolean).join(' · ')||'Photograph';
-     if(!img||!img.naturalWidth||!img.naturalHeight){
-      unreadable++;
-      cells.push({w:0,h:0,lines:wrap(label+' · Preview unavailable. Original retained in archive.',cellWidth,captionFont)});
-      continue;
-     }
+     if(!img||!img.naturalWidth||!img.naturalHeight){unreadable++;continue}
      const scale=Math.min(cellWidth/img.naturalWidth,maxHeight/img.naturalHeight);
-     cells.push({img,w:img.naturalWidth*scale,h:img.naturalHeight*scale,lines:wrap(label,cellWidth,captionFont)});
+     cells.push({img,w:img.naturalWidth*scale,h:img.naturalHeight*scale});
     }
-    const rows=[cells.slice(0,2),cells.slice(2)].filter(row=>row.length).map(row=>{
-     const imageHeight=Math.max(...row.map(cell=>cell.h));
-     const lines=Math.max(...row.map(cell=>Math.min(cell.lines.length,maxCaptionLines)));
-     return {row,imageHeight,height:imageHeight+6+lineHeight*lines+gap};
-    });
+    if(!cells.length)continue;
+    const rows=[cells.slice(0,2),cells.slice(2)].filter(row=>row.length).map(row=>({
+     row,height:Math.max(...row.map(cell=>cell.h))+gap
+    }));
     await room(rows.reduce((height,row)=>height+row.height,0));
-    for(const {row,imageHeight,height} of rows){
+    for(const {row,height} of rows){
      row.forEach((cell,column)=>{
       const left=M+column*(cellWidth+gap);
-      if(cell.img){
-       ctx.drawImage(cell.img,left+(cellWidth-cell.w)/2,y,cell.w,cell.h);
-       cell.img.src='';
-      }
-      cell.lines.slice(0,maxCaptionLines).forEach((line,index)=>textAt(line,left,y+imageHeight+6+index*lineHeight,captionFont,MUTED));
+      ctx.drawImage(cell.img,left+(cellWidth-cell.w)/2,y,cell.w,cell.h);
+      cell.img.src='';
      });
      y+=height;
-    }
-    for(const cell of cells){
-     if(cell.lines.length>maxCaptionLines)await block(cell.lines.slice(maxCaptionLines).join(' '),{size:10,color:MUTED});
     }
    }
   }
