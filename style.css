@@ -41,8 +41,10 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
   .headbtn {min-width:44px;height:44px;font-size:20px}
   h1 {font-size:32px;font-weight:650;overflow-wrap:anywhere}
   h2 {font-size:20px;font-weight:650;overflow-wrap:anywhere}
-  .quick-start {margin-top:16px}
-  .quick-start button {justify-content:flex-start;text-align:left;min-width:0;min-height:58px;padding:10px;font-size:14px}
+  .grounds-title {margin-bottom:16px}
+  .quick-start {margin:16px 0}
+  .quick-start button {flex-direction:column;justify-content:center;text-align:center;min-width:0;min-height:68px;padding:9px 6px;font-size:14px}
+  .quick-start svg {flex-shrink:0}
   .home-latest {margin:24px 0}
   .home-latest .between {flex-wrap:nowrap}
   .home-latest .plain {flex-shrink:0}
