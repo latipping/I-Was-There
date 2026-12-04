@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.2', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.3', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -18,7 +18,40 @@ function initial(){
  for(const name of ['England','Wales','Scotland','Ireland','France','Italy','New Zealand','Australia','South Africa','Argentina','Japan','Leicester Tigers','Northampton Saints','Bath','Bristol Bears','Saracens','Harlequins','Gloucester','Sale Sharks','Exeter Chiefs'])t('Rugby union',name);
  for(const [sport,comps] of Object.entries(COMPETITIONS))for(const name of uniq(comps))s.competitions.push({id:rid('competition',sport,name),sport,name});
  for(const [name,lat,lon,city,team,from,to,sport] of GROUND_SEED){const id=rid('ground',city,name);if(!s.grounds.some(x=>x.id===id))s.grounds.push({id,name,city,lat,lon,approx:true});if(team)s.links.push({id:uid(),teamId:t(sport,team),groundId:id,from,to});}
- s.favourites=[['Football','Aston Villa'],['Football','Solihull Moors'],['Football','Bromsgrove Sporting'],['Football','England'],['Cricket','Worcestershire'],['Cricket','England']].map(([sport,name])=>rid('team',sport,name));return s;
+ s.favourites=[['Football','Aston Villa'],['Football','Solihull Moors'],['Football','Bromsgrove Sporting'],['Football','England'],['Cricket','Worcestershire'],['Cricket','England']].map(([sport,name])=>rid('team',sport,name));
+ applyVenueCatalogue(s);return s;
+}
+// Apply this expansion once, including when an older backup replaces the catalogue.
+function applyVenueCatalogue(collection){
+ if(collection.venueCatalogueVersion>=1)return false;
+ function addMissing(rows,item,matches){
+  const existing=rows.find(row=>row.id===item.id||matches(row,item));
+  if(existing)return existing;
+  rows.push(item);
+  return item;
+ }
+ const sameSportName=(a,b)=>norm(a.name)===norm(b.name)&&norm(a.sport)===norm(b.sport);
+ const groundNames=ground=>[ground.name,...String(ground.aliases||'').split('|')].map(norm).filter(Boolean);
+ for(const [name,{fields,competitions}] of Object.entries(SPORT_CATALOGUE)){
+  addMissing(collection.sports,{id:rid('sport','',name),name,fields:[...fields]},(a,b)=>norm(a.name)===norm(b.name));
+  for(const competition of competitions){
+   addMissing(collection.competitions,{id:rid('competition',name,competition),sport:name,name:competition},sameSportName);
+  }
+ }
+ for(const [sport,venues] of Object.entries(VENUE_CATALOGUE)){
+  for(const [teamName,name,city,lat,lon,aliases='',from='',to=''] of venues){
+   const item={id:rid('ground',city,name),name,city,lat,lon,aliases,approx:true};
+   const names=groundNames(item);
+   const ground=addMissing(collection.grounds,item,(candidate)=>
+    (!norm(candidate.city)||norm(candidate.city)===norm(city))&&groundNames(candidate).some(n=>names.includes(n)));
+   const team=addMissing(collection.teams,{id:rid('team',sport,teamName),sport,name:teamName},(a,b)=>sameSportName(a,b)&&teamDivision(a)===teamDivision(b));
+   if(!collection.links.some(link=>link.teamId===team.id&&link.groundId===ground.id)){
+    collection.links.push({id:rid('venue-link',team.id,ground.id),teamId:team.id,groundId:ground.id,from,to});
+   }
+  }
+ }
+ collection.venueCatalogueVersion=1;
+ return true;
 }
 let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
 let config={auto:false,token:'',endpoint:'',lastCloud:'',lastManual:'',lastCloudRevision:-1,geminiModel:'gemini-2.5-flash',openaiModel:'gpt-5-mini',grounding:false};
@@ -37,7 +70,23 @@ function cfg(){try{localStorage.setItem('iwt-config',JSON.stringify(config))}cat
 function flash(msg,ms=4000){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,ms)}
 function fail(e){console.error(e);flash(e?.message||String(e),7500)}
 function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open('IWasThereArchive',1);r.onupgradeneeded=()=>r.result.createObjectStore('archive');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-function getState(){return new Promise((resolve,reject)=>{let t=db.transaction('archive','readonly'),r=t.objectStore('archive').get('collection');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function loadCollection(){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('archive','readwrite'),store=tx.objectStore('archive');
+  const request=store.get('collection');
+  let collection,error;
+  request.onsuccess=()=>{
+   try{
+    collection=request.result;
+    if(!collection){collection=initial();store.put(collection,'collection');return}
+    if(collection.schema!==1)throw Error('This version does not understand the stored archive.');
+    if(applyVenueCatalogue(collection))store.put(collection,'collection');
+   }catch(err){error=err;tx.abort()}
+  };
+  tx.oncomplete=()=>resolve(collection);
+  tx.onabort=()=>reject(error||tx.error||Error('Could not load this collection.'));
+ });
+}
 function writeState(snapshot){return new Promise((resolve,reject)=>{let t=db.transaction('archive','readwrite');t.objectStore('archive').put(snapshot,'collection');t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||Error('Local database write aborted'))})}
 async function persist(){state.revision=(state.revision||0)+1;state.updatedAt=new Date().toISOString();const snapshot=structuredCloneSafe(state);const op=saveQueue.catch(()=>{}).then(()=>writeState(snapshot));saveQueue=op;try{await op;storageError='';scheduleAuto()}catch(e){storageError='Could not save to this device. Export a backup now before closing the app.';flash(storageError,9000);throw e}}
 const structuredCloneSafe=v=>typeof structuredClone==='function'?structuredClone(v):JSON.parse(JSON.stringify(v));
@@ -282,13 +331,13 @@ function archive(){
 }
 function newEvent(status='attended'){return {id:uid(),sport:activeSports().find(s=>s.name==='Football')?.name||activeSports()[0]?.name||'Football',date:'',status,title:'',home:'',away:'',participants:[],competition:'',stage:'',venue:'',result:'',fields:{},attendanceDates:[],notes:'',companions:'',photos:[],videos:[],sources:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}}
 function refButton(kind,field,label,chosen){const v=name(kind,chosen);return `<button type="button" class="refpick ${v?'':'emptyref'}" data-act="pick" data-kind="${kind}" data-field="${field}" id="pick-${field}">${esc(v||label)}</button>`}
-const teamSports=['Football','Cricket','Rugby union','Rugby league','Basketball','Hockey'];
+const teamSports=['Football','Cricket','Rugby union','Rugby league','Basketball','Hockey','Baseball','American football','Ice hockey'];
 const numericScoreSports=teamSports.filter(sport=>sport!=='Cricket').concat(['Tennis','Snooker','Darts']);
 const usesTeamFields=sport=>teamSports.includes(sport)||state.sports.some(s=>s.name===sport&&s.footballStyle);
 const scoreFormat=sport=>state.sports.find(s=>s.name===sport)?.scoreFormat
  ||(sport==='Cricket'?'innings':numericScoreSports.includes(sport)||usesTeamFields(sport)?'numeric':'text');
 const usesNumericScores=sport=>scoreFormat(sport)==='numeric';
-const scoreUnit=sport=>state.sports.find(s=>s.name===sport)?.scoreUnit||({Tennis:'sets',Snooker:'frames',Darts:'legs / sets'}[sport]||'score');
+const scoreUnit=sport=>state.sports.find(s=>s.name===sport)?.scoreUnit||({Tennis:'sets',Snooker:'frames',Darts:'legs / sets',Baseball:'runs','Ice hockey':'goals',Basketball:'points','American football':'points'}[sport]||'score');
 function namedNumericScore(result,home,away){
  const named=String(result??'').match(/^(.+?)\s+(\d+)\s*[-–—−:]\s*(\d+)\s+(.+)$/);
  const firstTeam=norm(home),secondTeam=norm(away);
@@ -568,7 +617,7 @@ function archivePayload(){return {format:'IWasThereArchive',version:1,appVersion
 async function exportBackup(){await saveQueue.catch(()=>{});let filename='I-Was-There-backup-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.json',blob=new Blob([JSON.stringify(archivePayload())],{type:'application/json'});let shared=false;if(typeof File!=='undefined'&&navigator.share&&navigator.canShare){let file=new File([blob],filename,{type:'application/json'});if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'I Was There backup'});shared=true}catch(e){if(e.name==='AbortError')return;}}}if(!shared)download(blob,filename);config.lastManual=new Date().toISOString();cfg();if(page==='settings')settings();flash('Backup exported. Choose iCloud Drive / I Was There in Files. Confirm that the file exists.');}
 function validateArchive(a){if(a?.format!=='IWasThereArchive'||a.version!==1||!a.collection)throw Error('This is not a supported I Was There backup.');let s=a.collection;for(let k of ['sports','teams','competitions','grounds','links','events','favourites'])if(!Array.isArray(s[k]))throw Error('Backup is incomplete: '+k);for(let k of ['sports','teams','competitions','grounds','links','events']){if(s[k].some(x=>!x||typeof x.id!=='string')||new Set(s[k].map(x=>x.id)).size!==s[k].length)throw Error('Backup has invalid or duplicate '+k+' IDs.')}for(const e of s.events){if(typeof e.sport!=='string'||!Array.isArray(e.photos)||!Array.isArray(e.videos)||!Array.isArray(e.sources)||typeof e.fields!=='object'||!e.fields||!dateValid(e.date)||eventDates(e).some(d=>typeof d!=='string'||d.length!==10||!dateValid(d)))throw Error('Invalid event in backup.');if(e.games!==undefined&&(!Array.isArray(e.games)||e.games.some(game=>!game||['id','title','home','away','date','result'].some(key=>typeof game[key]!=='string')||!dateValid(game.date))))throw Error('Invalid additional match in backup.');if(e.photos.some(p=>typeof p.data!=='string'||!/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)))throw Error('Invalid photo in backup.')}return s}
 function restoredState(incoming,merge){if(!merge){return {...structuredCloneSafe(incoming),revision:Math.max(state.revision||0,incoming.revision||0)}}let out=structuredCloneSafe(state);for(const k of ['sports','teams','competitions','grounds','links'])for(const x of incoming[k])if(!out[k].some(y=>y.id===x.id))out[k].push(x);out.favourites=uniq([...out.favourites,...incoming.favourites]);let added=0,merged=0;for(const x of incoming.events){let i=out.events.findIndex(y=>y.id===x.id);if(i<0){out.events.push(x);added++}else{out.events[i]=mergeEvents(out.events[i],x);merged++}}out.revision=Math.max(state.revision||0,incoming.revision||0);return out}
-async function offerRestore(a){let incoming=validateArchive(a);modal('Restore a collection',`<div class="notice">Backup contains ${incoming.events.length} events and ${incoming.events.reduce((n,e)=>n+e.photos.length,0)} photographs. Exported ${esc(a.exportedAt||'date unknown')}.</div><p class="muted">Merge preserves your existing records and combines matching IDs. You can review similar matches afterwards. Replace removes your current collection, so make a separate backup first.</p><div class="stack spaced"><button class="primary" id="restoreMerge">Merge with this device</button><button class="danger" id="restoreReplace">Replace this device’s collection</button></div>`);const go=async merge=>{if(!merge&&!confirm('Replace all records on this device? Your existing cloud backup will not be changed until you explicitly back up again.'))return;let before=state;try{state=restoredState(incoming,merge);config.auto=false;cfg();await persist();closeModal();nav('home',{force:true});flash('Collection restored. Review duplicates and re-enable auto backup when ready.')}catch(e){state=before;fail(e)}};$('restoreMerge').onclick=()=>go(true);$('restoreReplace').onclick=()=>go(false)}
+async function offerRestore(a){let incoming=validateArchive(a);modal('Restore a collection',`<div class="notice">Backup contains ${incoming.events.length} events and ${incoming.events.reduce((n,e)=>n+e.photos.length,0)} photographs. Exported ${esc(a.exportedAt||'date unknown')}.</div><p class="muted">Merge preserves your existing records and combines matching IDs. You can review similar matches afterwards. Replace removes your current collection, so make a separate backup first.</p><div class="stack spaced"><button class="primary" id="restoreMerge">Merge with this device</button><button class="danger" id="restoreReplace">Replace this device’s collection</button></div>`);const go=async merge=>{if(!merge&&!confirm('Replace all records on this device? Your existing cloud backup will not be changed until you explicitly back up again.'))return;let before=state;try{state=restoredState(incoming,merge);applyVenueCatalogue(state);config.auto=false;cfg();await persist();closeModal();nav('home',{force:true});flash('Collection restored. Review duplicates and re-enable auto backup when ready.')}catch(e){state=before;fail(e)}};$('restoreMerge').onclick=()=>go(true);$('restoreReplace').onclick=()=>go(false)}
 function cloudURL(){let base=config.endpoint.trim();if(!base&&/^https?:$/.test(location.protocol))base=location.origin+location.pathname.replace(/[^/]*$/,'');if(!base)return '';try{const u=new URL(base,location.href);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))return '';return u.href.replace(/\/$/,'')+'/api/backup'}catch{return ''}}
 function cloudReady(){return !!(config.token&&cloudURL())}
 function scheduleAuto(){if(!config.auto||!cloudReady())return;clearTimeout(autoTimer);autoTimer=setTimeout(()=>cloudSave(false),2000)}
@@ -1234,5 +1283,5 @@ $('closeModal').onclick=closeModal;$('overlay').onclick=ev=>{if(ev.target===$('o
 document.addEventListener('click',async ev=>{let b=ev.target.closest('[data-act]');if(!b)return;if(b.dataset.act.startsWith('picker-'))return;try{await action(b.dataset.act,b)}catch(err){fail(err)}});
 window.addEventListener('online',()=>{if(state){scheduleAuto();maybeRefreshFootballLeagues()}if(page==='map'&&!mapObj)grounds()});window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
 document.addEventListener('visibilitychange',()=>{if(state&&document.visibilityState==='visible')maybeRefreshFootballLeagues()});
-async function start(){try{db=await openDB();state=await getState();if(!state){state=initial();await writeState(state)}if(state.schema!==1)throw Error('This version does not understand the stored archive.');render();scheduleAuto();maybeRefreshFootballLeagues();if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('./sw.js').catch(console.warn)}}catch(err){console.error(err);main.innerHTML=`<div class="card"><h1>Storage is unavailable</h1><p class="notice warn">${esc(err.message||'The browser could not open the archive.')}</p><p>Open the app in Safari or a normal browser tab, rather than a file preview or private browsing mode. No collection has been overwritten.</p></div>`}}
+async function start(){try{db=await openDB();state=await loadCollection();render();scheduleAuto();maybeRefreshFootballLeagues();if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('./sw.js').catch(console.warn)}}catch(err){console.error(err);main.innerHTML=`<div class="card"><h1>Storage is unavailable</h1><p class="notice warn">${esc(err.message||'The browser could not open the archive.')}</p><p>Open the app in Safari or a normal browser tab, rather than a file preview or private browsing mode. No collection has been overwritten.</p></div>`}}
 start();
