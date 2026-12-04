@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.5', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.6', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -237,16 +237,18 @@ function eventTeams(e,separator=' v '){
  return [sides.join(separator),...others].filter(Boolean).join(' · ');
 }
 function memoryHeading(e){
- const teams=eventTeams(e),title=String(e.title??'').trim(),result=e.result||'';
- if(!title&&teams){
-  const scores=usesNumericScores(e.sport)?numericScores(result,teamName(e.home),teamName(e.away)):null;
-  const scoredFixture=e.home&&e.away&&e.home!==e.away&&scores?.every(Boolean);
-  return {title:scoredFixture?eventTeams(e,` ${scores.join('-')} `):[teams,result].filter(Boolean).join(' · '),teams:'',result:''};
+ const teams=eventTeams(e),title=String(e.title??'').trim(),result=String(e.result??'').trim();
+ const home=teamName(e.home),away=teamName(e.away),sides=uniq([home,away].filter(Boolean)).join(' v ');
+ const repeatedTeams=Boolean(title&&(norm(title)===norm(teams)||(teams===sides&&isTeamOnlyTitle(title,home,away))));
+ const numeric=usesNumericScores(e.sport);
+ const titleScores=numeric?namedNumericScore(title,home,away):null;
+ const scores=numeric?(result?numericScores(result,home,away):titleScores):null;
+ const score=scores?.every(value=>value!=='')?scores.join('-'):'';
+ if(home&&away&&home!==away&&score&&(!title||repeatedTeams||titleScores)){
+  return {title:eventTeams(e,` ${score} `),teams:'',result:''};
  }
- const sides=uniq([teamName(e.home),teamName(e.away)].filter(Boolean)).join(' v ');
- const titleWords=norm(title);
- const repeatedTeams=title&&(title===teams||(titleWords&&titleWords===norm(teams))||(teams===sides&&isTeamOnlyTitle(title,teamName(e.home),teamName(e.away))));
- return {title:title||eventTitle(e),teams:repeatedTeams?'':teams,result};
+ if(!title&&teams)return {title:[teams,score||result].filter(Boolean).join(' · '),teams:'',result:''};
+ return {title:title||eventTitle(e),teams:repeatedTeams||titleScores?'':teams,result:score||result};
 }
 const attended=e=>e.status==='attended';const future=e=>['planned','interested'].includes(e.status);
 const eventDates=e=>Array.isArray(e.attendanceDates)?e.attendanceDates:[];
