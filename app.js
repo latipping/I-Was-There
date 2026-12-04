@@ -303,7 +303,15 @@ function dupCandidates(e){return state.events.filter(x=>x.id!==e.id&&x.sport===e
 function dupHint(){if(!$('dupHint'))return;const ds=dupCandidates(draft);$('dupHint').innerHTML=ds.length?`<div class="notice warn">Possible existing memory: <b>${esc(eventTitle(ds[0].event))}</b> · ${esc(displayDate(ds[0].event.date))}. We’ll ask before saving.</div>`:''}
 function validateEvent(e){if(!dateValid(e.date))throw Error('Enter a valid date as DD/MM/YYYY, MM/YYYY or YYYY.');if(eventDates(e).some(d=>d.length!==10||!dateValid(d)))throw Error('Attendance days must be valid full dates, e.g. 26/05/1982.');if(eventGames(e).some(game=>!dateValid(game.date)||(!game.home&&!game.away&&!game.title.trim()&&!game.result.trim())))throw Error('Give each additional match teams, a title or a result, and check its date.');if(!e.home&&!e.away&&!e.title&&!e.notes&&!e.photos.length&&!e.date&&!eventGames(e).length)throw Error('Enter at least one detail or photograph to start a memory.');}
 async function saveEvent(skipDup=false){try{validateEvent(draft);const ds=dupCandidates(draft);if(ds.length&&!skipDup){duplicateDialog(draft,ds);return}await commitEvent(draft)}catch(e){fail(e)}}
-async function commitEvent(e){for(const key of ['Attendance figure','Goalscorers'])if(e.fields?.[key])e.fields[key]=cleanMergeField(key,e.fields[key]);e.updatedAt=new Date().toISOString();e.attendanceDates=uniq(eventDates(e)).sort();const i=state.events.findIndex(x=>x.id===e.id);if(i>=0)state.events[i]=structuredCloneSafe(e);else state.events.push(structuredCloneSafe(e));await persist();dirty=false;closeModal();draft=null;detailId=e.id;page='detail';render();window.scrollTo(0,0);flash('Memory saved on this device.');}
+async function commitEvent(e){for(const key of ['Attendance figure','Goalscorers'])if(e.fields?.[key])e.fields[key]=cleanMergeField(key,e.fields[key]);e.updatedAt=new Date().toISOString();e.attendanceDates=uniq(eventDates(e)).sort();
+ const pending=draft&&pendingGroundLocations.get(draft);
+ const ground=pending?.id===e.venue?ref('grounds',e.venue):null;
+ const applyLocation=groundNeedsLocation(ground);
+ const previous=applyLocation?{lat:ground.lat,lon:ground.lon,approx:ground.approx}:null;
+ if(applyLocation)Object.assign(ground,{lat:pending.lat,lon:pending.lon,approx:true});
+ const i=state.events.findIndex(x=>x.id===e.id);if(i>=0)state.events[i]=structuredCloneSafe(e);else state.events.push(structuredCloneSafe(e));
+ try{await persist()}catch(error){if(previous)Object.assign(ground,previous);throw error}
+ dirty=false;closeModal();draft=null;detailId=e.id;page='detail';render();window.scrollTo(0,0);flash('Memory saved on this device.');}
 function duplicateDialog(e,ds){modal('Possible duplicate',`<p class="muted">Choose an existing record to combine the information, or keep this as a separate event. Nothing is removed without confirmation.</p>${ds.map(d=>`<div class="card"><h3>${esc(eventTitle(d.event))}</h3><p>${esc(displayDate(d.event.date))} · ${esc(statuses[d.event.status])}</p><small>${esc(d.reasons.join(', '))}</small><div class="spaced">${button('Merge into this memory','merge-draft','primary',`data-id="${esc(d.event.id)}"`)}</div></div>`).join('')}${button('Keep as a separate event','save-separate','secondary full')}`)}
 function mergeEvents(old,inc){let out=structuredCloneSafe(old),conflicts=[];for(const k of ['sport','title','home','away','competition','venue','result','companions']){if(!out[k]&&inc[k])out[k]=inc[k];else if(inc[k]&&out[k]!==inc[k]&&(k!=='result'||!equivalentFieldValue(out[k],inc[k])))conflicts.push(`${k}: ${['home','away'].includes(k)?teamName(inc[k]):k==='venue'?groundName(inc[k]):k==='competition'?compName(inc[k]):inc[k]}`)}if(!out.date||inc.date?.startsWith(out.date)&&inc.date.length>out.date.length)out.date=inc.date;else if(inc.date&&out.date!==inc.date)conflicts.push('Date: '+inc.date);if(inc.status==='attended'||(inc.status==='tv'&&out.status!=='attended')||(out.status==='interested'&&inc.status==='planned'))out.status=inc.status;else if(inc.status!==out.status)conflicts.push('Other record type: '+statuses[inc.status]);out.fields={...(out.fields||{})};
  for(const key of Object.keys(out.fields))out.fields[key]=cleanMergeField(key,out.fields[key]);
@@ -657,6 +665,46 @@ function ytSearchURL(e,query=youtubeQuery(e)){
 function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIComponent([matchQuery(e),'match result venue goalscorers'].join(' '))}
 async function requestWorker(path,body){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body)});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
 async function googleGemini(parts){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload});if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload)});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
+const pendingGroundLocations=new WeakMap();
+const groundNeedsLocation=ground=>ground&&(ground.lat==null||ground.lat==='')&&(ground.lon==null||ground.lon==='');
+function venueLocationPrompt(event){
+ const ground=ref('grounds',event.venue);
+ const known=ground&&Number.isFinite(ground.lat)&&Number.isFinite(ground.lon)
+  ?` The app already has coordinates for ${ground.name}${ground.city?' in '+ground.city:''}; omit coordinates if that is the venue.`:'';
+ return ' For an identified venue, use web sources to verify the exact ground location, not the town centre. Include optional latitude and longitude as signed decimal numbers and coordinateSource as the URL of the page that confirms them. Omit all three if the location cannot be confirmed.'+known;
+}
+function verifiedGroundLocation(match,sources){
+ const parse=value=>typeof value==='number'||typeof value==='string'&&/^[-+]?\d+(?:\.\d+)?$/.test(value.trim())?Number(value):NaN;
+ const lat=parse(match.latitude),lon=parse(match.longitude);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||(!lat&&!lon))return null;
+ const url=safeUrl(match.coordinateSource);
+ if(!url)return null;
+ const location=new URL(url);
+ location.hash='';
+ const verified=sources.some(source=>{
+  const link=new URL(source.url);
+  link.hash='';
+  if(link.href===location.href)return true;
+  // Gemini sometimes identifies a publisher by hostname on a Google grounding redirect.
+  if(link.hostname!=='vertexaisearch.cloud.google.com'||!link.pathname.startsWith('/grounding-api-redirect/'))return false;
+  const publisher=String(source.title||'').trim().toLowerCase().replace(/^www\./,'');
+  const host=location.hostname.replace(/^www\./,'');
+  return publisher===host;
+ });
+ return verified?{lat,lon,approx:true}:null;
+}
+function applySuggestedGround(event,match,name,town,sources){
+ const named=state.grounds.filter(ground=>norm(ground.name)===norm(name));
+ const exactTown=town?named.filter(ground=>norm(ground.city)===norm(town)):[];
+ const sameGround=exactTown.length===1?exactTown[0]:named.length===1?named[0]:null;
+ event.venue=sameGround?.id||ensureReference('grounds',event.sport,name,{city:town,lat:null,lon:null});
+ const ground=ref('grounds',event.venue);
+ if(!groundNeedsLocation(ground)||named.length>1&&!sameGround||town&&ground.city&&norm(town)!==norm(ground.city))return false;
+ const location=verifiedGroundLocation(match,sources);
+ if(!location)return false;
+ pendingGroundLocations.set(event,{...location,id:ground.id});
+ return true;
+}
 const sourcePreference='When searching the web, look first for relevant match reports or results from BBC Sport and Sky Sports. If they do not cover the fixture, use official clubs, leagues, governing bodies or other reputable outlets. Only cite pages that support the suggested match details.';
 function preferredResearchSource({url,title}){
  const preferredDomain=host=>['bbc.co.uk','bbc.com','skysports.com'].some(domain=>host===domain||host.endsWith('.'+domain));
@@ -698,7 +746,7 @@ function renderResearch(){
  panel.onclick=ev=>{
   const choice=ev.target.closest('[data-candidate]');
   if(!choice||researchJob!==job)return;
-  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources.filter((_,index)=>job.selectedSources.has(index)));
+  applyCandidate(job.items[Number(choice.dataset.candidate)],job.sources.filter((_,index)=>job.selectedSources.has(index)),job.locationSources);
  };
 }
 function researchError(job,err){
@@ -722,7 +770,7 @@ async function runResearch(target,lookup){
 function geminiLookup(scan=false){
  if(!aiEnabled())return;
  return runResearch(scan?'programmeResearch':'matchResearch',async e=>{
-  const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference)}];
+  const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference+(config.grounding?venueLocationPrompt(e):''))}];
   if(scan){
    const photo=e.photos.find(p=>p.category==='Programme');
    if(!photo)throw Error('Add a programme photograph first.');
@@ -734,7 +782,7 @@ function geminiLookup(scan=false){
    throw Error('Choose at least a team or enter an event title.');
   }
   const parsed=parseGemini(await googleGemini(parts));
-  return {items:parsed.matches,sources:parsed.sources,label:parsed.grounded?'Gemini · grounded search references supplied':'Gemini · unverified suggestions'};
+  return {items:parsed.matches,sources:parsed.sources,locationSources:!scan&&config.grounding?parsed.sources:[],label:parsed.grounded?'Gemini · grounded search references supplied':'Gemini · unverified suggestions'};
  });
 }
 function openaiLookup(){
@@ -748,7 +796,7 @@ function openaiLookup(){
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
     model,
-    instructions:matchPrompt+' '+sourcePreference+' Return at most five matches, most likely first.',
+    instructions:matchPrompt+' '+sourcePreference+venueLocationPrompt(e)+' Return at most five matches, most likely first.',
     input:'Find the exact fixture for: '+matchQuery(e),
     tools:[{type:'web_search'}],tool_choice:'required',include:['web_search_call.action.sources'],
     max_output_tokens:4096,store:false
@@ -783,21 +831,26 @@ function openaiLookup(){
    const url=safeUrl(annotation.url);
    if(url)sources.set(url,{title:annotation.title||url,url});
   }
-  if(!sources.size)for(const item of output){
+  const consultedSources=new Map();
+  for(const item of output){
    if(item.type!=='web_search_call')continue;
    for(const source of item.action?.sources||[]){
     const url=safeUrl(source.url);
-    if(url)sources.set(url,{title:source.title||url,url});
+    if(url)consultedSources.set(url,{title:source.title||url,url});
    }
   }
+  const locationSources=[...sources.values(),...consultedSources.values()];
+  const shownSources=sources.size?sources:consultedSources;
   return {
+   locationSources,
    items:result.matches.filter(match=>match&&typeof match==='object'&&!Array.isArray(match)).slice(0,5),
-   sources:orderResearchSources([...sources.values()]).slice(0,5),
-   label:sources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
+   sources:orderResearchSources([...shownSources.values()]).slice(0,5),
+   label:shownSources.size?'ChatGPT · web search suggestions':'ChatGPT · suggestions without source links'
   };
  });
 }
-function showCandidates(job,{items,sources,label}){
+function showCandidates(job,{items,sources,label,locationSources=[]}){
+ job.locationSources=locationSources;
  job.items=items;
  job.sources=sources;
  job.selectedSources=new Set(sources.map((_,index)=>index));
@@ -812,7 +865,7 @@ function isTeamOnlyTitle(title,home,away){
   return words===first+between+second||words===second+between+first;
  });
 }
-function applyCandidate(match,sources){
+function applyCandidate(match,sources,locationSources=[]){
  const e=draft;
  const text=key=>typeof match[key]==='string'?match[key].trim():'';
  const oldHome=teamName(e.home),oldAway=teamName(e.away);
@@ -837,7 +890,7 @@ function applyCandidate(match,sources){
  if(title&&!isTeamOnlyTitle(title,home,away)&&!namedNumericScore(title,home,away))e.title=title;
  else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away)||namedNumericScore(e.title,home,away))e.title='';
  const ground=text('ground');
- if(ground)e.venue=ensureReference('grounds',e.sport,ground,{city:text('town'),lat:null,lon:null});
+ const addsLocation=ground&&applySuggestedGround(e,match,ground,text('town'),locationSources);
  for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
   const value=text(key);
   if(value)e.fields[field]=value;
@@ -848,7 +901,7 @@ function applyCandidate(match,sources){
  dirty=true;
  researchJob.items=null;
  researchJob.sources=null;
- researchJob.html='<p class="muted" role="status">Match details updated. Review them before saving.</p>';
+ researchJob.html=`<p class="muted" role="status">Match details updated. ${addsLocation?'The ground’s map location will be added when you save. ':''}Review them before saving.</p>`;
  edit();
 }
 async function footballGet(path,params){if(config.useWorker)return requestWorker('football',{path,params});if(!footballKey)throw Error('Add an API-Football key in Settings.');let u='https://v3.football.api-sports.io/'+path+'?'+new URLSearchParams(params);let r=await fetch(u,{headers:{'x-apisports-key':footballKey}});let data=await r.json();if(!r.ok||data.errors&&Object.keys(data.errors).length)throw Error(JSON.stringify(data.errors||data.message||r.status));return data}
