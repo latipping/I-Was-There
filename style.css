@@ -65,6 +65,8 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
   .memory .date {text-transform:none;letter-spacing:0;color:var(--muted)}
   .memory .thumb {width:64px;height:72px;flex-basis:64px}
   .memory .row {gap:5px}
+  .memory-badges {margin-top:3px}
+  .team-category-badge {min-width:24px;text-align:center;padding-inline:6px}
   .detail-summary {padding-inline:0;border-width:0 0 1px;border-radius:0;background:transparent}
   #archiveSearch {background:#edf1e9;border-color:transparent}
 }
