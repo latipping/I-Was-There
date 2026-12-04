@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.11', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.13', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -69,12 +69,11 @@ let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',te
 let config={auto:false,token:'',endpoint:'',lastCloud:'',lastManual:'',lastCloudRevision:-1,geminiModel:'gemini-2.5-flash',openaiModel:'gpt-5-mini',grounding:false};
 try{Object.assign(config,JSON.parse(localStorage.getItem('iwt-config')||'{}'))}catch{};
 const researchKeysStorage='iwt-research-keys';
-let geminiKey='',youtubeKey='',footballKey='',openaiKey='';
+let geminiKey='',youtubeKey='',openaiKey='';
 try{
  const keys=JSON.parse(localStorage.getItem(researchKeysStorage)||'{}');
  if(typeof keys?.geminiKey==='string')geminiKey=keys.geminiKey;
  if(typeof keys?.youtubeKey==='string')youtubeKey=keys.youtubeKey;
- if(typeof keys?.footballKey==='string')footballKey=keys.footballKey;
  if(typeof keys?.openaiKey==='string')openaiKey=keys.openaiKey;
 }catch{}
 const aiEnabled=()=>config.aiEnabled??Boolean(geminiKey||openaiKey||config.useWorker);
@@ -284,7 +283,7 @@ const eventPhoto=e=>(e.photos||[]).find(p=>p.category==='Programme')||(e.photos|
 const imageTag=(p,cls='',alt='')=>p?.data&&/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)?`<img class="${cls}" src="${esc(p.data)}" alt="${esc(alt||p.caption||p.category||'Photograph')}" loading="lazy">`:'';
 const backupStatus=()=>`<div class="backupstatus"><span class="dot ${config.lastCloudRevision===state.revision?'ok':''}"></span><div>${config.lastCloudRevision===state.revision?'Private cloud backup up to date':config.lastCloud?'Changes may not yet be backed up':'No automatic backup confirmed'}<br><small>${config.lastCloud?'Cloud: '+esc(new Date(config.lastCloud).toLocaleString('en-GB'))+' · ':''}${config.lastManual?'Last export: '+esc(new Date(config.lastManual).toLocaleDateString('en-GB')):'Export a copy to iCloud Drive'}</small></div></div>`;
 function button(label,action,cls='secondary',more=''){return `<button type="button" class="${cls}" data-act="${action}" ${more}>${label}</button>`}
-function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob=null;page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
+function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob?.controller.abort();researchJob=null;page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
 function render(){if(mapObj){try{mapObj.remove()}catch{}mapObj=null}document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='home')home();else if(page==='archive')archive();else if(page==='add')edit();else if(page==='map')grounds();else if(page==='export')exportPage();else if(page==='settings')settings();else if(page==='detail')detail();if(storageError)main.insertAdjacentHTML('afterbegin',`<div class="notice warn">${esc(storageError)}</div>`)}
 function memoryCard(e){let p=eventPhoto(e),heading=memoryHeading(e),competition=competitionDetails(e);return `<button class="memory" data-act="open-event" data-id="${esc(e.id)}">${imageTag(p,'thumb')||'<span class="thumb">'+(future(e)?'▦':'▤')+'</span>'}<span class="grow"><span class="date">${esc(displayDate(e.date))} · ${esc(e.sport)}</span><h3>${esc(heading.title)}</h3><small>${esc([heading.teams,heading.result,groundName(e.venue),competition.name,competition.stage].filter(Boolean).join(' · '))||'Details to add'}</small><br><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span> <small>${(e.photos||[]).length?e.photos.length+' photo'+(e.photos.length===1?'':'s'):''}${(e.videos||[]).length?' · '+e.videos.length+' video'+(e.videos.length===1?'':'s'):''}</small></span><span aria-hidden="true">›</span></button>`}
 const numberFormat=new Intl.NumberFormat('en-GB');
@@ -395,7 +394,7 @@ function scoreFields(e){
 }
 function edit(){const e=draft,competition=competitionDetails(e);
  if(competition.id!==e.competition){e.competition=competition.id;e.stage=competition.stage}
- const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open"><details class="spaced"><summary>Find match details</summary><div class="row spaced">${aiEnabled()?button('Search Gemini','gemini-match','primary')+button('Search ChatGPT','openai-match','secondary'):''}${e.sport==='Football'&&footballResearchReady()?button('Search football data API','football-match','secondary'):''}${button('Research on web','web-match','secondary')}</div>${aiEnabled()?'<p class="muted spaced">Gemini sends match details to Google. ChatGPT sends match details to OpenAI and uses web search. API usage may incur charges.</p>':''}${e.sport==='Football'?'<a class="source" href="https://www.11v11.com/" target="_blank" rel="noopener">Football archive (11v11)</a>':''}<div id="matchResearch" class="spaced"></div></details><div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${sportFields(e.sport).map((f,i)=>`<label for="extra${i}">${esc(f)}</label><input id="extra${i}" data-extra="${esc(f)}" value="${esc(cleanMergeField(f,e.fields?.[f])||'')}">`).join('')}</div><label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3 or 01/07/2026, 03/07/2026"><small>Enter event day numbers (e.g. 2 &amp; 3) or full dates separated by commas.</small></section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label><input id="eCompanions" value="${esc(e.companions)}" placeholder="Optional"><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div>${aiEnabled()?`<div class="row">${button('Send programme photo to Gemini','scan-programme','secondary')}</div><p class="muted spaced">Sends your first programme photo to Google.${config.grounding?' Google Search grounding may incur charges.':''}</p><div id="programmeResearch" class="spaced"></div>`:''}</section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
+ const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open"><details class="spaced"><summary>Find match details</summary><div class="row spaced">${aiEnabled()?button('Search Gemini','gemini-match','primary')+button('Search ChatGPT','openai-match','secondary'):''}${e.sport==='Football'&&matchDivision(e)!=='women'?button('Search league archive','football-archive','secondary'):''}${button('Research on web','web-match','secondary')}</div>${aiEnabled()?'<p class="muted spaced">Gemini sends match details to Google. ChatGPT sends match details to OpenAI and uses web search. API usage may incur charges.</p>':''}${e.sport==='Football'?'<a class="source" href="https://www.11v11.com/" target="_blank" rel="noopener">Football archive (11v11)</a>':''}<div id="matchResearch" class="spaced"></div></details><div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${sportFields(e.sport).map((f,i)=>`<label for="extra${i}">${esc(f)}</label><input id="extra${i}" data-extra="${esc(f)}" value="${esc(cleanMergeField(f,e.fields?.[f])||'')}">`).join('')}</div><label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3 or 01/07/2026, 03/07/2026"><small>Enter event day numbers (e.g. 2 &amp; 3) or full dates separated by commas.</small></section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label><input id="eCompanions" value="${esc(e.companions)}" placeholder="Optional"><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div>${aiEnabled()?`<div class="row">${button('Send programme photo to Gemini','scan-programme','secondary')}</div><p class="muted spaced">Sends your first programme photo to Google.${config.grounding?' Google Search grounding may incur charges.':''}</p><div id="programmeResearch" class="spaced"></div>`:''}</section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
  const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes',eCompanions:'companions'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
  $('choosePhotos').onclick=()=>$('photosInput').click();
  const homeScore=$('eHomeScore'),awayScore=$('eAwayScore'),otherResult=$('eResult');
@@ -652,17 +651,13 @@ function cloudReady(){return !!(config.token&&cloudURL())}
 function scheduleAuto(){if(!config.auto||!cloudReady())return;clearTimeout(autoTimer);autoTimer=setTimeout(()=>cloudSave(false),2000)}
 async function cloudSave(manual=true){if(!cloudReady()){if(manual)flash('Configure the private backup service and access token first.');return}if(autoRunning){autoAgain=true;return}if(!navigator.onLine){if(manual)flash('Offline. Backup will retry when connected.');return}if(!manual&&(config.lastCloudRevision===state.revision||!state.events.length))return;autoRunning=true;let revision=state.revision;try{await saveQueue.catch(()=>{});const payload=JSON.stringify(archivePayload());let resp=await fetch(cloudURL(),{method:'PUT',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:payload});if(!resp.ok)throw Error(`Backup server returned ${resp.status}. Check the service and token.`);let result=await resp.json();if(!result.ok)throw Error('Server did not confirm backup.');config.lastCloud=new Date().toISOString();config.lastCloudRevision=revision;cfg();if(manual)flash('Private cloud backup confirmed.');if(page==='settings'&&$('overlay').hidden)settings();else if(page==='home')home()}catch(e){if(manual||config.auto)flash('Automatic cloud backup not confirmed: '+e.message,6500)}finally{autoRunning=false;if(autoAgain||(config.auto&&state.revision!==revision)){autoAgain=false;scheduleAuto()}}}
 async function cloudRestore(){if(!cloudReady())return flash('Configure the private backup service first.');try{const r=await fetch(cloudURL(),{headers:{Authorization:'Bearer '+config.token}});if(!r.ok)throw Error('Cannot retrieve backup ('+r.status+').');await offerRestore(await r.json())}catch(e){fail(e)}}
-function settings(){main.innerHTML=`<div class="eyebrow">Your app, your collection</div><h1>Settings</h1><div class="card"><h2>Favourite teams</h2><p class="muted">Favourites appear first in team searches.</p><div id="favList">${state.favourites.map(id=>`<div class="row between spaced"><span>${esc(teamName(id))} <small>· ${esc(ref('teams',id)?.sport)}</small></span>${button('Remove','fav-remove','plain',`data-id="${esc(id)}"`)}</div>`).join('')}</div>${button('＋ Add favourite','fav-add','primary full spaced')}</div><div class="card"><h2>Reference library</h2><p class="muted">Search, add and edit the catalogue. Historical team–ground relationships are kept separately.</p><div class="grid2 spaced">${button(`${state.teams.length} teams`,'manage-refs','secondary','data-kind="teams"')}${button(`${state.competitions.length} competitions`,'manage-refs','secondary','data-kind="competitions"')}${button(`${state.grounds.length} grounds`,'manage-refs','secondary','data-kind="grounds"')}${button(`${activeSports().length} sports`,'manage-sports')}</div>${button('Manage team–ground history','manage-links','secondary full spaced')}${footballResearchReady()?`<h3 class="spaced">Football league updates</h3><p class="muted">Uses your API-Football connection. Automatic updates run on the first eligible online opening from 1 August. Coverage depends on your API plan.</p><label class="check"><input type="checkbox" id="autoLeagueRefresh" ${config.autoLeagueRefresh?'checked':''}> Refresh league assignments each August</label>${button('Refresh leagues now','refresh-leagues','secondary spaced','id="refreshLeagues"')}<p id="leagueRefreshStatus" class="muted spaced" role="status"></p>`:''}</div><div class="card"><h2>Back up your memories</h2>${backupStatus()}<div class="notice warn spaced"><b>iCloud Drive:</b> a web app cannot automatically write into your iCloud Drive folder. Export the archive, choose Save to Files → iCloud Drive, and create a folder called I Was There. Save a new dated copy regularly. The app cannot verify that the file reached iCloud.</div><div class="grid2 spaced">${button('Export full backup','backup-export','primary')}${button('Restore from file','backup-import')}</div><input type="file" id="backupInput" accept=".json,application/json" hidden><p class="muted spaced">The backup includes the original photographs, all records and reference data, but not API credentials.</p><hr class="rule"><h3>Optional automatic private cloud backup</h3><p class="muted spaced">Requires deploying the included Cloudflare Worker and private R2 bucket. This is not iCloud. Automatic backups run after changes while the app is open and online; no background guarantees.</p><label for="cloudEndpoint">Cloudflare service URL (blank = same origin)</label><input id="cloudEndpoint" value="${esc(config.endpoint)}" placeholder="https://your-app.workers.dev"><label for="cloudToken">Private access token</label><input id="cloudToken" type="password" value="${esc(config.token)}" autocomplete="off" placeholder="Set during deployment"><label class="check"><input type="checkbox" id="cloudAuto" ${config.auto?'checked':''}> Automatically back up after changes</label>${button('Save backup settings','save-cloud','secondary full')}<div class="grid2 spaced">${button('Back up now','cloud-save','primary')}${button('Restore cloud copy','cloud-restore')}</div><small>Keep independent iCloud exports even with cloud backup enabled.</small></div><div class="card"><h2>Research connections</h2><p class="muted">API keys are optional. Saved keys stay on this device and are excluded from exports and backups. To remove a key, clear its field and save. Model availability and usage charges depend on your account.</p><label class="check"><input id="enableAI" type="checkbox" ${aiEnabled()?'checked':''}> Enable AI features</label><div id="aiResearchSettings" ${aiEnabled()?'':'hidden'}><label for="geminiKey">Gemini API key</label><input id="geminiKey" type="password" autocomplete="off" value="${esc(geminiKey)}" placeholder="Optional API key"><div id="geminiDirectModels"><label for="geminiModel">Gemini model</label><select id="geminiModel"><option value="${esc(config.geminiModel)}">${esc(config.geminiModel)} (saved)</option></select><button type="button" id="loadGeminiModels" class="secondary spaced">Load available models</button><p id="geminiModelsStatus" class="muted spaced" role="status"></p></div><div id="geminiWorkerModelField" hidden><label for="geminiWorkerModel">Gemini model for server-side research</label><input id="geminiWorkerModel" value="${esc(config.geminiModel)}" autocapitalize="none" spellcheck="false"></div><label class="check"><input id="geminiGrounding" type="checkbox" ${config.grounding?'checked':''}> Request Google Search grounding (check plan and charges)</label><label for="openaiKey">OpenAI API key (ChatGPT)</label><input id="openaiKey" type="password" autocomplete="off" value="${esc(openaiKey)}" placeholder="Optional API key"><label class="check"><input id="rememberOpenAIKey" type="checkbox" ${config.rememberOpenAIKey?'checked':''}> Remember the OpenAI key on this device</label><p class="muted">Use a restricted OpenAI project key. Remembering it saves it in this browser.</p><label for="openaiModel">ChatGPT model</label><select id="openaiModel"><option value="${esc(config.openaiModel)}">${esc(config.openaiModel)} (saved)</option></select><button type="button" id="loadOpenAIModels" class="secondary spaced">Load available ChatGPT models</button><p id="openaiModelsStatus" class="muted spaced" role="status"></p><p class="muted spaced">Gemini can suggest incorrect details. Review all matches and their sources. The programme scan button sends your first programme photo to Gemini; free-tier data policies may differ from paid tiers.</p></div><label for="youtubeKey">YouTube Data API key</label><input id="youtubeKey" type="password" autocomplete="off" value="${esc(youtubeKey)}" placeholder="Optional; search links always work"><label for="footballKey">API-Football key</label><input id="footballKey" type="password" autocomplete="off" value="${esc(footballKey)}" placeholder="Optional; historical coverage varies"><label class="check"><input type="checkbox" id="useWorker" ${config.useWorker?'checked':''}> Use server-side research keys (requires Worker and access token)</label>${button('Save research settings','save-research','secondary full spaced')}</div><div class="card"><h2>Import and maintenance</h2><p class="muted">Import an I Was There CSV or any CSV with recognised column headings such as Date, Home, Away, Sport, Result and Ground. Possible duplicates are reported.</p>${button('Import CSV','csv-import','secondary full spaced')}<input id="csvInput" type="file" accept=".csv,text/csv" hidden>${button('Check for duplicates','duplicates','secondary full spaced')}${button('Request persistent device storage','persistent','plain full spaced')}<p class="source spaced">Version ${VERSION}. Installation: open the hosted HTTPS site in Safari, tap Share → Add to Home Screen. Local browser storage can be removed by iOS; backups are essential.</p></div>`;$('backupInput').onchange=async()=>{let f=$('backupInput').files[0];if(f)try{await offerRestore(JSON.parse(await f.text()))}catch(e){fail(e)}};$('csvInput').onchange=async()=>{let f=$('csvInput').files[0];if(f)try{await importCSV(await f.text())}catch(e){fail(e)}};const cancelAIModelLoads=wireResearchModels();$('enableAI').onchange=ev=>{
+function settings(){main.innerHTML=`<div class="eyebrow">Your app, your collection</div><h1>Settings</h1><div class="card"><h2>Favourite teams</h2><p class="muted">Favourites appear first in team searches.</p><div id="favList">${state.favourites.map(id=>`<div class="row between spaced"><span>${esc(teamName(id))} <small>· ${esc(ref('teams',id)?.sport)}</small></span>${button('Remove','fav-remove','plain',`data-id="${esc(id)}"`)}</div>`).join('')}</div>${button('＋ Add favourite','fav-add','primary full spaced')}</div><div class="card"><h2>Reference library</h2><p class="muted">Search, add and edit the catalogue. Historical team–ground relationships are kept separately.</p><div class="grid2 spaced">${button(`${state.teams.length} teams`,'manage-refs','secondary','data-kind="teams"')}${button(`${state.competitions.length} competitions`,'manage-refs','secondary','data-kind="competitions"')}${button(`${state.grounds.length} grounds`,'manage-refs','secondary','data-kind="grounds"')}${button(`${activeSports().length} sports`,'manage-sports')}</div>${button('Manage team–ground history','manage-links','secondary full spaced')}</div><div class="card"><h2>Back up your memories</h2>${backupStatus()}<div class="notice warn spaced"><b>iCloud Drive:</b> a web app cannot automatically write into your iCloud Drive folder. Export the archive, choose Save to Files → iCloud Drive, and create a folder called I Was There. Save a new dated copy regularly. The app cannot verify that the file reached iCloud.</div><div class="grid2 spaced">${button('Export full backup','backup-export','primary')}${button('Restore from file','backup-import')}</div><input type="file" id="backupInput" accept=".json,application/json" hidden><p class="muted spaced">The backup includes the original photographs, all records and reference data, but not API credentials.</p><hr class="rule"><h3>Optional automatic private cloud backup</h3><p class="muted spaced">Requires deploying the included Cloudflare Worker and private R2 bucket. This is not iCloud. Automatic backups run after changes while the app is open and online; no background guarantees.</p><label for="cloudEndpoint">Cloudflare service URL (blank = same origin)</label><input id="cloudEndpoint" value="${esc(config.endpoint)}" placeholder="https://your-app.workers.dev"><label for="cloudToken">Private access token</label><input id="cloudToken" type="password" value="${esc(config.token)}" autocomplete="off" placeholder="Set during deployment"><label class="check"><input type="checkbox" id="cloudAuto" ${config.auto?'checked':''}> Automatically back up after changes</label>${button('Save backup settings','save-cloud','secondary full')}<div class="grid2 spaced">${button('Back up now','cloud-save','primary')}${button('Restore cloud copy','cloud-restore')}</div><small>Keep independent iCloud exports even with cloud backup enabled.</small></div><div class="card"><h2>Research connections</h2><p class="muted">API keys are optional. Saved keys stay on this device and are excluded from exports and backups. To remove a key, clear its field and save. Model availability and usage charges depend on your account.</p><label class="check"><input id="enableAI" type="checkbox" ${aiEnabled()?'checked':''}> Enable AI features</label><div id="aiResearchSettings" ${aiEnabled()?'':'hidden'}><label for="geminiKey">Gemini API key</label><input id="geminiKey" type="password" autocomplete="off" value="${esc(geminiKey)}" placeholder="Optional API key"><div id="geminiDirectModels"><label for="geminiModel">Gemini model</label><select id="geminiModel"><option value="${esc(config.geminiModel)}">${esc(config.geminiModel)} (saved)</option></select><button type="button" id="loadGeminiModels" class="secondary spaced">Load available models</button><p id="geminiModelsStatus" class="muted spaced" role="status"></p></div><div id="geminiWorkerModelField" hidden><label for="geminiWorkerModel">Gemini model for server-side research</label><input id="geminiWorkerModel" value="${esc(config.geminiModel)}" autocapitalize="none" spellcheck="false"></div><label class="check"><input id="geminiGrounding" type="checkbox" ${config.grounding?'checked':''}> Request Google Search grounding (check plan and charges)</label><label for="openaiKey">OpenAI API key (ChatGPT)</label><input id="openaiKey" type="password" autocomplete="off" value="${esc(openaiKey)}" placeholder="Optional API key"><label class="check"><input id="rememberOpenAIKey" type="checkbox" ${config.rememberOpenAIKey?'checked':''}> Remember the OpenAI key on this device</label><p class="muted">Use a restricted OpenAI project key. Remembering it saves it in this browser.</p><label for="openaiModel">ChatGPT model</label><select id="openaiModel"><option value="${esc(config.openaiModel)}">${esc(config.openaiModel)} (saved)</option></select><button type="button" id="loadOpenAIModels" class="secondary spaced">Load available ChatGPT models</button><p id="openaiModelsStatus" class="muted spaced" role="status"></p><p class="muted spaced">Gemini can suggest incorrect details. Review all matches and their sources. The programme scan button sends your first programme photo to Gemini; free-tier data policies may differ from paid tiers.</p></div><label for="youtubeKey">YouTube Data API key</label><input id="youtubeKey" type="password" autocomplete="off" value="${esc(youtubeKey)}" placeholder="Optional; search links always work"><label class="check"><input type="checkbox" id="useWorker" ${config.useWorker?'checked':''}> Use server-side research keys (requires Worker and access token)</label>${button('Save research settings','save-research','secondary full spaced')}</div><div class="card"><h2>Import and maintenance</h2><p class="muted">Import an I Was There CSV or any CSV with recognised column headings such as Date, Home, Away, Sport, Result and Ground. Possible duplicates are reported.</p>${button('Import CSV','csv-import','secondary full spaced')}<input id="csvInput" type="file" accept=".csv,text/csv" hidden>${button('Check for duplicates','duplicates','secondary full spaced')}${button('Request persistent device storage','persistent','plain full spaced')}<p class="source spaced">Version ${VERSION}. Installation: open the hosted HTTPS site in Safari, tap Share → Add to Home Screen. Local browser storage can be removed by iOS; backups are essential.</p></div>`;$('backupInput').onchange=async()=>{let f=$('backupInput').files[0];if(f)try{await offerRestore(JSON.parse(await f.text()))}catch(e){fail(e)}};$('csvInput').onchange=async()=>{let f=$('csvInput').files[0];if(f)try{await importCSV(await f.text())}catch(e){fail(e)}};const cancelAIModelLoads=wireResearchModels();$('enableAI').onchange=ev=>{
  config.aiEnabled=ev.target.checked;
  $('aiResearchSettings').hidden=!config.aiEnabled;
  if(!config.aiEnabled)cancelAIModelLoads();
  cfg();
 };
- const leagueRefresh=$('autoLeagueRefresh');
- if(leagueRefresh){
-  updateLeagueRefreshStatus();
-  leagueRefresh.onchange=ev=>{config.autoLeagueRefresh=ev.target.checked;cfg();if(config.autoLeagueRefresh)maybeRefreshFootballLeagues()};
- }
+
 }
 const geminiModelsURL='https://generativelanguage.googleapis.com/v1beta/models';
 async function listGeminiModels(key,signal){
@@ -846,8 +841,8 @@ function ytSearchURL(e,query=youtubeQuery(e)){
  return 'https://www.youtube.com/results?search_query='+encodeURIComponent(query);
 }
 function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIComponent([matchQuery(e),'match result venue goalscorers'].join(' '))}
-async function requestWorker(path,body){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body)});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
-async function googleGemini(parts){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload});if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload)});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
+async function requestWorker(path,body,signal){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body),signal});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
+async function googleGemini(parts,signal){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(config.useWorker)return requestWorker('gemini',{model,payload},signal);if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey},body:JSON.stringify(payload),signal});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
 const pendingGroundLocations=new WeakMap();
 const groundNeedsLocation=ground=>ground&&(ground.lat==null||ground.lat==='')&&(ground.lon==null||ground.lon==='');
 function venueLocationPrompt(event){
@@ -912,9 +907,9 @@ function renderResearch(){
  match.replaceChildren();
  programme?.replaceChildren();
  const job=researchJob?.event===draft?researchJob:null;
- for(const action of ['gemini-match','openai-match','scan-programme','football-match']){
+ for(const action of ['gemini-match','openai-match','scan-programme','football-archive']){
   const control=main.querySelector(`[data-act="${action}"]`);
-  if(control)control.disabled=!!job?.busy;
+  if(control)control.disabled=Boolean(job?.busy&&job.action===action);
  }
  if(!job)return;
  const panel=job.target==='programmeResearch'?programme:match;
@@ -935,24 +930,29 @@ function renderResearch(){
 function researchError(job,err){
  job.html=`<div class="notice warn" role="status">${esc(err.message||err)}</div><a class="secondary spaced" href="${esc(googleSearchURL(job.event))}" target="_blank" rel="noopener">Search the web instead</a>`;
 }
-async function runResearch(target,lookup){
- if(researchJob?.busy&&researchJob.event===draft)return;
- const job=researchJob={event:draft,target,busy:true,html:'<p class="muted" role="status">Searching for match details…</p>'};
+async function runResearch(action,lookup){
+ if(researchJob?.busy&&researchJob.event===draft&&researchJob.action===action)return;
+ researchJob?.controller.abort();
+ const controller=new AbortController();
+ const target=action==='scan-programme'?'programmeResearch':'matchResearch';
+ const job=researchJob={event:draft,action,target,controller,busy:true,html:'<p class="muted" role="status">Searching for match details…</p>'};
  renderResearch();
+ const timeout=setTimeout(()=>controller.abort(),45000);
  try{
-  const result=await lookup(job.event);
+  const result=await lookup(job.event,controller.signal);
   if(researchJob!==job||draft!==job.event||page!=='add')return;
   showCandidates(job,result);
  }catch(err){
-  if(researchJob===job&&draft===job.event&&page==='add')researchError(job,err);
+  if(researchJob===job&&draft===job.event&&page==='add')researchError(job,controller.signal.aborted?Error('The search timed out. Try again or choose a different search.'):err);
  }finally{
+  clearTimeout(timeout);
   job.busy=false;
   if(researchJob===job&&draft===job.event&&page==='add')renderResearch();
  }
 }
 function geminiLookup(scan=false){
  if(!aiEnabled())return;
- return runResearch(scan?'programmeResearch':'matchResearch',async e=>{
+ return runResearch(scan?'scan-programme':'gemini-match',async (e,signal)=>{
   const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference+(config.grounding?venueLocationPrompt(e):''))}];
   if(scan){
    const photo=e.photos.find(p=>p.category==='Programme');
@@ -964,18 +964,18 @@ function geminiLookup(scan=false){
   }else if(!e.home&&!e.away&&!(e.title||'').trim()){
    throw Error('Choose at least a team or enter an event title.');
   }
-  const parsed=parseGemini(await googleGemini(parts));
+  const parsed=parseGemini(await googleGemini(parts,signal));
   return {items:parsed.matches,sources:parsed.sources,locationSources:!scan&&config.grounding?parsed.sources:[],label:parsed.grounded?'Gemini · grounded search references supplied':'Gemini · unverified suggestions'};
  });
 }
 function openaiLookup(){
  if(!aiEnabled())return;
- return runResearch('matchResearch',async e=>{
+ return runResearch('openai-match',async (e,signal)=>{
   if(!e.home&&!e.away&&!(e.title||'').trim())throw Error('Choose at least a team or enter an event title.');
   if(!openaiKey)throw Error('Add an OpenAI API key in Settings → Research connections, then save.');
   const key=openaiKey,model=config.openaiModel;
   const response=await fetch('https://api.openai.com/v1/responses',{
-   method:'POST',cache:'no-store',
+   method:'POST',cache:'no-store',signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
    body:JSON.stringify({
     model,
@@ -1088,129 +1088,52 @@ function applyCandidate(match,sources,locationSources=[]){
  researchJob.html=`<p class="muted" role="status">Match details updated. ${addsLocation?'The ground’s map location will be added when you save. ':''}Review them before saving.</p>`;
  edit();
 }
-async function footballGet(path,params){if(config.useWorker)return requestWorker('football',{path,params});if(!footballKey)throw Error('Add an API-Football key in Settings.');let u='https://v3.football.api-sports.io/'+path+'?'+new URLSearchParams(params);let r=await fetch(u,{headers:{'x-apisports-key':footballKey}});let data=await r.json();if(!r.ok||data.errors&&Object.keys(data.errors).length)throw Error(JSON.stringify(data.errors||data.message||r.status));return data}
-const providerLeagueNames=new Map(LEAGUES.map(([tier,league])=>[norm(league),{tier,league}]));
-const providerLeagueAliases={
- 'non league premier isthmian':'isthmian premier',
- 'non league premier northern':'northern premier league premier',
- 'non league premier southern central':'southern league premier central',
- 'non league premier southern south':'southern league premier south',
- 'non league div one isthmian north':'isthmian north',
- 'non league div one isthmian south central':'isthmian south central',
- 'non league div one isthmian south east':'isthmian south east',
- 'non league div one northern east':'northern premier league east',
- 'non league div one northern west':'northern premier league west',
- 'non league div one northern midlands':'northern premier league midlands',
- 'non league div one southern central':'southern league division one central',
- 'non league div one southern south':'southern league division one south'
-};
-const providerTeamAliases={
- bournemouth:'afc bournemouth',brighton:'brighton hove albion',wolves:'wolverhampton wanderers',
+const englishArchiveSource='https://github.com/seanelvidge/England-football-results';
+const archiveTeamAliases={
+ bournemouth:'afc bournemouth',brighton:'brighton hove albion','brighton and hove albion':'brighton hove albion',wolves:'wolverhampton wanderers',
  tottenham:'tottenham hotspur',newcastle:'newcastle united',leeds:'leeds united',
  'west ham':'west ham united','west brom':'west bromwich albion',qpr:'queens park rangers'
 };
 function leagueTeamKey(value){
  const key=norm(value).replace(/\butd\b/g,'united').replace(/ (?:fc|afc)$/,'');
- return providerTeamAliases[key]||key;
+ return archiveTeamAliases[key]||key;
 }
-function leagueRefreshYear(date=new Date()){
- return date.getFullYear()-(date.getMonth()<7?1:0);
-}
-let leagueRefreshRunning=false;
-const footballResearchReady=()=>config.useWorker?cloudReady():Boolean(footballKey.trim());
-function updateLeagueRefreshStatus(message=config.leagueRefreshMessage||''){
- const refresh=$('refreshLeagues'),status=$('leagueRefreshStatus');
- if(refresh)refresh.disabled=leagueRefreshRunning;
- if(status)status.textContent=leagueRefreshRunning?'Checking league rosters…':message;
-}
-function maybeRefreshFootballLeagues(){
- if(!config.autoLeagueRefresh||navigator.onLine===false||!footballResearchReady())return;
- const year=leagueRefreshYear();
- if(config.leagueRefreshSeason===year)return;
- if(config.leagueRefreshAttemptSeason===year&&Date.now()-(config.leagueRefreshAttempt||0)<7*86400000)return;
- refreshFootballLeagues();
-}
-async function refreshFootballLeagues(){
- if(leagueRefreshRunning)return;
- if(!footballResearchReady()){
-  updateLeagueRefreshStatus(config.useWorker?'Set the private Worker URL and access token, or switch off server-side research keys.':'Add an API-Football key under Research connections and save it first.');
-  return;
- }
- if(navigator.onLine===false){
-  updateLeagueRefreshStatus('Connect to the internet to refresh leagues.');return;
- }
- const year=leagueRefreshYear(),season=seasonLabel(String(year));
- const seasonCode=`${year}/${String(year+1).slice(-2)}`;
- leagueRefreshRunning=true;
- config.leagueRefreshAttempt=Date.now();config.leagueRefreshAttemptSeason=year;cfg();
- updateLeagueRefreshStatus();
- try{
-  const data=await footballGet('leagues',{country:'England',season:year,type:'league'});
-  const competitions=new Map(),duplicateLeagues=new Set();
-  for(const entry of data.response||[]){
-   const key=norm(entry.league?.name);
-   const known=providerLeagueNames.get(providerLeagueAliases[key]||key);
-   if(!known||!Number.isInteger(entry.league.id)||!entry.seasons?.some(s=>s.year===year))continue;
-   if(competitions.has(known.league))duplicateLeagues.add(known.league);
-   competitions.set(known.league,{...known,id:entry.league.id});
+async function footballArchiveLookup(){
+ return runResearch('football-archive',async (e,signal)=>{
+  const {date}=e;
+  const home=ref('teams',e.home),away=ref('teams',e.away);
+  if((!home&&!away)||!date||!dateValid(date))throw Error('Choose a team and enter a valid match date, month or year.');
+  const indexFile=await fetch('./data/english-league-index.json',{signal});
+  if(!indexFile.ok)throw Error('The league archive index could not be loaded.');
+  const index=await indexFile.json(),year=date.slice(0,4);
+  const range=index.years[year];
+  const sources=[{title:'English Football League Data · Sean Elvidge (CC BY 4.0)',url:englishArchiveSource+'#licence-and-attribution'}];
+  if(!range)throw Error('The English league archive has no results for '+year+'. It covers the top four men’s divisions from 1888 through '+displayDate(index.through)+'.');
+  const url=`https://raw.githubusercontent.com/seanelvidge/England-football-results/${index.commit}/League_Results.csv?year=${year}`;
+  const response=await fetch(url,{headers:{Range:`bytes=${range[0]}-${range[1]}`},signal});
+  if(response.status!==206){
+   await response.body?.cancel();
+   throw Error('The league archive could not provide this year. Try again online, or use web research.');
   }
-  const rosters=new Map(),ambiguous=new Set();
-  let covered=0;
-  for(const competition of competitions.values()){
-   if(duplicateLeagues.has(competition.league))continue;
-   try{
-    const data=await footballGet('teams',{league:competition.id,season:year});
-    const clubs=new Set((data.response||[]).filter(row=>row.team?.national===false).map(row=>leagueTeamKey(row.team.name)).filter(Boolean));
-    if(clubs.size<16||Number(data.paging?.total)>1)continue;
-    covered++;
-    for(const club of clubs){
-     if(rosters.has(club)&&rosters.get(club).league!==competition.league)ambiguous.add(club);
-     rosters.set(club,competition);
-    }
-   }catch{
-    // A league unavailable to this key must not change its saved assignments.
-   }
+  const bytes=await response.arrayBuffer();
+  if(bytes.byteLength!==range[1]-range[0]+1)throw Error('The league archive returned an incomplete year. Try again.');
+  const rows=parseCSV(new TextDecoder().decode(bytes));
+  const keys=team=>new Set(team?[team.name,...String(team.aliases||'').split(/[|;,]/)].map(leagueTeamKey).filter(Boolean):[]);
+  const homeKeys=keys(home),awayKeys=keys(away);
+  const fits=(names,key)=>!names.size||names.has(key);
+  const items=[];
+  for(const [matchDate,,homeName,awayName,score,,,competition,,,expunged] of rows.reverse()){
+   if(!matchDate.startsWith(date))continue;
+   const h=leagueTeamKey(homeName),a=leagueTeamKey(awayName);
+   const forward=fits(homeKeys,h)&&fits(awayKeys,a),reverse=fits(homeKeys,a)&&fits(awayKeys,h);
+   if(!forward&&!reverse)continue;
+   const preferredHome=homeKeys.has(h)?home.name:awayKeys.has(h)?away.name:homeName;
+   const preferredAway=awayKeys.has(a)?away.name:homeKeys.has(a)?home.name:awayName;
+   items.push({sport:'Football',date:matchDate,home:preferredHome,away:preferredAway,
+    result:score,competition,notes:expunged==='1'?'This result was later expunged.':''});
+   if(items.length===40)break;
   }
-  if(!covered)throw Error('No league rosters were available for this season.');
-  const teams=state.teams.filter(team=>team.sport==='Football'&&team.category!=='International'&&teamDivision(team)==='men');
-  const names=new Map();
-  for(const team of teams){
-   const key=leagueTeamKey(team.name);
-   if(!names.has(key))names.set(key,[]);
-   names.get(key).push(team);
-  }
-  const updates=[],matched=new Set();
-  for(const [name,competition] of rosters){
-   const options=names.get(name);
-   if(ambiguous.has(name)||options?.length!==1)continue;
-   const team=options[0];
-   matched.add(team.id);
-   if(team.league!==competition.league||team.tier!==competition.tier||team.season!==seasonCode||team.provisional){
-    updates.push({team,before:{league:team.league,tier:team.tier,season:team.season,provisional:team.provisional},competition});
-   }
-  }
-  if(updates.length){
-   for(const {team,competition} of updates)Object.assign(team,{league:competition.league,tier:competition.tier,season:seasonCode,provisional:false});
-   try{await persist()}catch(error){
-    for(const {team,before} of updates)Object.assign(team,before);
-    throw error;
-   }
-  }
-  if(matched.size)config.leagueRefreshSeason=year;
-  const unmatched=teams.filter(team=>team.league&&!matched.has(team.id)).length;
-  config.leagueRefreshMessage=`${season}: ${updates.length} teams updated from ${covered} of ${LEAGUES.length} league rosters. ${unmatched} existing assignments could not be confirmed and were kept.`;
- }catch{
-  config.leagueRefreshMessage=`Could not refresh the ${season} leagues. Check API-Football access and try again. Saved assignments were kept.`;
- }finally{
-  leagueRefreshRunning=false;cfg();updateLeagueRefreshStatus();
- }
-}
-function footballLookup(){
- return runResearch('matchResearch',async e=>{
-  const {date}=e,home=teamName(e.home),away=teamName(e.away),yr=+date?.slice(0,4);
-  if(!home||!yr||!dateValid(date))throw Error('Choose the first team and enter a valid date or year.');
-  const td=await footballGet('teams',{search:home});let matches=td.response||[];let team=matches.find(x=>norm(x.team.name)===norm(home))||matches.find(x=>norm(x.team.name).includes(norm(home)));if(!team)throw Error('Team not found in this provider.');const dates=date.length===10?{date}:date.length===7?{from:date+'-01',to:new Date(Date.UTC(+date.slice(0,4),+date.slice(5,7),0)).toISOString().slice(0,10)}:{from:yr+'-01-01',to:yr+'-12-31'};const seasons=date.length===10?[(+date.slice(5,7)>=7?yr:yr-1), (+date.slice(5,7)>=7?yr-1:yr)]:[yr-1,yr];let all=[],errors=[];for(const season of uniq(seasons)){try{let r=await footballGet('fixtures',{team:team.team.id,season,...dates,timezone:'Europe/London'});all.push(...(r.response||[]))}catch(err){errors.push(err.message)}}if(!all.length&&errors.length)throw Error(errors[0]);let results=all.filter((x,i)=>all.findIndex(y=>y.fixture.id===x.fixture.id)===i).filter(x=>!away||[x.teams.home.name,x.teams.away.name].some(n=>norm(n)===norm(away)||norm(n).includes(norm(away)))).map(x=>({sport:'Football',home:x.teams.home.name,away:x.teams.away.name,date:x.fixture.date.slice(0,10),competition:x.league.name,stage:x.league.round||'',ground:x.fixture.venue?.name||'',town:x.fixture.venue?.city||'',result:x.goals.home!==null&&x.goals.away!==null&&['FT','AET','PEN'].includes(x.fixture.status?.short)?`${x.goals.home}–${x.goals.away}`:'',notes:x.fixture.status?.long||''}));
-  return {items:results.slice(0,40),sources:[{title:'API-Football (provider)',url:'https://www.api-football.com/'}],label:'Football data · candidate fixtures'};
+  return {items,sources,label:'English league archive · candidate fixtures'};
  });
 }
 function youtubeSearch(){let e=draft;const useWorker=config.useWorker&&cloudReady(),canSearch=useWorker||Boolean(youtubeKey.trim());modal('Find footage',`<p class="muted">Search for footage of this specific match, then save the correct link.</p><input id="ytQuery" value="${esc(youtubeQuery(e))}"><div class="stack spaced">${canSearch?'<button type="button" class="primary" id="ytInApp">Search videos in app</button>':''}<button type="button" class="${canSearch?'secondary':'primary'}" id="ytExternal">Open YouTube search</button><button class="secondary" data-act="video-add">Paste a video link</button></div><div id="ytResults"></div>`);$('ytExternal').onclick=()=>window.open(ytSearchURL(e,$('ytQuery').value.trim()),'_blank','noopener');if(!canSearch)return;const inApp=$('ytInApp');inApp.onclick=async()=>{let q=$('ytQuery').value.trim(),out=$('ytResults');out.innerHTML='<p class="muted spaced">Searching…</p>';try{let data;if(useWorker)data=await requestWorker('youtube',{query:q});else{let r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',maxResults:'15',q,key:youtubeKey}));data=await r.json();if(!r.ok)throw Error(data.error?.message||'YouTube search failed.')}if(!$('ytResults')||draft!==e)return;const hits=(data.items||[]).filter(x=>x.id?.videoId).map(x=>({id:x.id.videoId,title:x.snippet?.title||'Video',channel:x.snippet?.channelTitle||'',url:'https://www.youtube.com/watch?v='+encodeURIComponent(x.id.videoId)}));$('ytResults').innerHTML=hits.length?hits.map((v,i)=>`<div class="card"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a><p class="muted">${esc(v.channel)}</p><button class="primary full spaced" data-video-hit="${i}">Save this link</button></div>`).join(''):'<p class="muted spaced">No footage found. Try a different search.</p>';$('ytResults').onclick=ev=>{let b=ev.target.closest('[data-video-hit]');if(!b)return;let v=hits[+b.dataset.videoHit];if(!e.videos.some(x=>x.url===v.url))e.videos.push({id:uid(),title:v.title,url:v.url});dirty=true;videoList();b.textContent='Saved ✓';b.disabled=true;flash('Video link attached.')};}catch(err){if($('ytResults'))$('ytResults').innerHTML=`<div class="notice warn">${esc(err.message)}</div>`}}}
@@ -1289,7 +1212,7 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'gemini-match':await geminiLookup(false);break;
  case 'openai-match':await openaiLookup();break;
  case 'scan-programme':await geminiLookup(true);break;
- case 'football-match':await footballLookup();break;
+ case 'football-archive':await footballArchiveLookup();break;
  case 'youtube-search':youtubeSearch();break;
  case 'video-add':addEventLink(true);break;
  case 'source-add':addEventLink();break;
@@ -1313,7 +1236,6 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'save-cloud':{let oldEndpoint=config.endpoint,oldToken=config.token;config.endpoint=$('cloudEndpoint').value.trim();config.token=$('cloudToken').value.trim();config.auto=$('cloudAuto').checked;if(config.auto&&!cloudReady()){config.auto=false;flash('Set the HTTPS endpoint and access token before enabling automatic backup.')}if(oldEndpoint!==config.endpoint||oldToken!==config.token){config.lastCloudRevision=-1;config.lastCloud=''}cfg();scheduleAuto();settings();flash('Backup settings saved.');break}
  case 'cloud-save':await cloudSave(true);break;
  case 'cloud-restore':await cloudRestore();break;
- case 'refresh-leagues':await refreshFootballLeagues();break;
  case 'save-research':{
   const useWorker=$('useWorker').checked,enabled=aiEnabled();
   const model=enabled?$(useWorker?'geminiWorkerModel':'geminiModel').value.trim():config.geminiModel;
@@ -1323,15 +1245,15 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
   const rememberOpenAIKey=enabled?$('rememberOpenAIKey').checked:config.rememberOpenAIKey;
   const openaiModel=enabled?$('openaiModel').value||(!nextOpenAIKey?config.openaiModel:''):config.openaiModel;
   if(enabled&&!openaiModel)return flash('Choose a ChatGPT model before saving research settings.');
-  const keys={geminiKey:enabled?$('geminiKey').value.trim():geminiKey,youtubeKey:$('youtubeKey').value.trim(),footballKey:$('footballKey').value.trim(),...(rememberOpenAIKey&&nextOpenAIKey?{openaiKey:nextOpenAIKey}:{})};
+  const keys={geminiKey:enabled?$('geminiKey').value.trim():geminiKey,youtubeKey:$('youtubeKey').value.trim(),...(rememberOpenAIKey&&nextOpenAIKey?{openaiKey:nextOpenAIKey}:{})};
   try{
    if(Object.values(keys).some(Boolean))localStorage.setItem(researchKeysStorage,JSON.stringify(keys));
    else localStorage.removeItem(researchKeysStorage);
   }catch{return flash('Could not save the API keys on this device.')}
-  ({geminiKey,youtubeKey,footballKey}=keys);
+  ({geminiKey,youtubeKey}=keys);
   openaiKey=nextOpenAIKey;config.openaiModel=openaiModel;config.rememberOpenAIKey=rememberOpenAIKey;
   config.aiEnabled=enabled;config.geminiModel=model;if(enabled)config.grounding=$('geminiGrounding').checked;config.useWorker=useWorker;
-  cfg();settings();flash('Research settings saved on this device.');maybeRefreshFootballLeagues();break;
+  cfg();settings();flash('Research settings saved on this device.');break;
  }
  case 'manage-refs':manageRefs(kind);break;
  case 'manage-sports':manageSports();break;
@@ -1351,7 +1273,6 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  }}
 $('closeModal').onclick=closeModal;$('overlay').onclick=ev=>{if(ev.target===$('overlay'))closeModal()};document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!$('overlay').hidden)closeModal()});$('settingsBtn').onclick=()=>nav('settings');$('nav').onclick=ev=>{let b=ev.target.closest('[data-page]');if(b)nav(b.dataset.page)};
 document.addEventListener('click',async ev=>{let b=ev.target.closest('[data-act]');if(!b)return;if(b.dataset.act.startsWith('picker-'))return;try{await action(b.dataset.act,b)}catch(err){fail(err)}});
-window.addEventListener('online',()=>{if(state){scheduleAuto();maybeRefreshFootballLeagues()}if(page==='map'&&!mapObj)grounds()});window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
-document.addEventListener('visibilitychange',()=>{if(state&&document.visibilityState==='visible')maybeRefreshFootballLeagues()});
-async function start(){try{db=await openDB();state=await loadCollection();render();scheduleAuto();maybeRefreshFootballLeagues();if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('./sw.js').catch(console.warn)}}catch(err){console.error(err);main.innerHTML=`<div class="card"><h1>Storage is unavailable</h1><p class="notice warn">${esc(err.message||'The browser could not open the archive.')}</p><p>Open the app in Safari or a normal browser tab, rather than a file preview or private browsing mode. No collection has been overwritten.</p></div>`}}
+window.addEventListener('online',()=>{if(state){scheduleAuto()}if(page==='map'&&!mapObj)grounds()});window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
+async function start(){try{db=await openDB();state=await loadCollection();render();scheduleAuto();if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('./sw.js').catch(console.warn)}}catch(err){console.error(err);main.innerHTML=`<div class="card"><h1>Storage is unavailable</h1><p class="notice warn">${esc(err.message||'The browser could not open the archive.')}</p><p>Open the app in Safari or a normal browser tab, rather than a file preview or private browsing mode. No collection has been overwritten.</p></div>`}}
 start();
