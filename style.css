@@ -12,7 +12,7 @@ nav{padding-left:max(4px,calc((100vw - 720px)/2),env(safe-area-inset-left, 0px))
 .sheet{max-height:calc(100vh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
 body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px));padding-left:calc(15px + env(safe-area-inset-left, 0px));padding-right:calc(15px + env(safe-area-inset-right, 0px));padding-bottom:calc(15px + env(safe-area-inset-bottom, 0px))}
 .booktoolbar{top:env(safe-area-inset-top, 0px);display:grid;gap:8px}
-.booktoolbar .row[hidden]{display:none}
+.booktoolbar .row[hidden],#photoZipActions[hidden]{display:none}
 .booktoolbar .muted{font-size:13px}
 .booktoolbar a{min-height:46px}
 @media(max-width:350px){.brandname{font-size:23px}.crest{width:35px;height:35px}.mast{gap:7px}.brand{gap:7px}}

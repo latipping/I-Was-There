@@ -3,6 +3,28 @@ const VERSION='1.2.15', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const cleanPersonName=name=>String(name??'').normalize('NFC').trim().replace(/\s+/g,' ');
+const personKey=name=>cleanPersonName(name).toLocaleLowerCase('en-GB');
+function uniquePeople(names){
+ const people=new Map();
+ for(const value of names){
+  const name=cleanPersonName(value),key=personKey(name);
+  if(name&&!people.has(key))people.set(key,name);
+ }
+ return [...people.values()];
+}
+function eventCompanions(event){
+ const names=Array.isArray(event.companionNames)&&event.companionNames.join(', ')===event.companions
+  ?event.companionNames:String(event.companions??'').split(/[,;&\n]|\s+and\s+/i);
+ return uniquePeople(names);
+}
+function setEventCompanions(event,names){
+ event.companionNames=uniquePeople(names);
+ event.companions=event.companionNames.join(', ');
+}
+function collectionPeople(){
+ return uniquePeople(state.events.flatMap(eventCompanions)).sort((a,b)=>a.localeCompare(b,'en-GB'));
+}
 const slug=v=>norm(v).replace(/ /g,'-');
 const rid=(kind,sport,name)=>`${kind}:${slug(sport)}:${slug(name)}`;
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -65,7 +87,7 @@ function applyVenueCatalogue(collection){
  collection.venueCatalogueVersion=2;
  return true;
 }
-let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
+let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:'',person:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
 let config={auto:false,token:'',endpoint:'',lastCloud:'',lastManual:'',lastCloudRevision:-1,geminiModel:'gemini-2.5-flash',openaiModel:'gpt-5-mini',grounding:false};
 try{Object.assign(config,JSON.parse(localStorage.getItem('iwt-config')||'{}'))}catch{};
 const researchKeysStorage='iwt-research-keys';
@@ -421,7 +443,7 @@ const eventPhoto=e=>(e.photos||[]).find(p=>p.category==='Programme')||(e.photos|
 const imageTag=(p,cls='',alt='')=>p?.data&&/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)?`<img class="${cls}" src="${esc(p.data)}" alt="${esc(alt||p.caption||p.category||'Photograph')}" loading="lazy">`:'';
 const backupStatus=()=>`<div class="backupstatus"><span class="dot ${config.lastCloudRevision===state.revision?'ok':''}"></span><div>${config.lastCloudRevision===state.revision?'Private cloud backup up to date':config.lastCloud?'Changes may not yet be backed up':'No automatic backup confirmed'}<br><small>${config.lastCloud?'Cloud: '+esc(new Date(config.lastCloud).toLocaleString('en-GB'))+' · ':''}${config.lastManual?'Last export: '+esc(new Date(config.lastManual).toLocaleDateString('en-GB')):'Export a copy to iCloud Drive'}</small></div></div>`;
 function button(label,action,cls='secondary',more=''){return `<button type="button" class="${cls}" data-act="${action}" ${more}>${label}</button>`}
-function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob?.controller.abort();researchJob=null;page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
+function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob?.controller.abort();researchJob=null;if(page==='export'&&p!=='export')releasePhotoZip();page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
 function render(){if(mapObj){try{mapObj.remove()}catch{}mapObj=null}document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='home')home();else if(page==='archive')archive();else if(page==='add')edit();else if(page==='map')grounds();else if(page==='export')exportPage();else if(page==='settings')settings();else if(page==='detail')detail();if(storageError)main.insertAdjacentHTML('afterbegin',`<div class="notice warn">${esc(storageError)}</div>`)}
 function memoryCard(e){
  const p=eventPhoto(e),heading=memoryHeading(e),competition=competitionDetails(e);
@@ -470,6 +492,7 @@ const seasonLabel=start=>`${start}–${Number(start)+1}`;
 function matches(e,f){
  if((f.year&&!e.date?.startsWith(f.year))||(f.season&&footballSeason(e)!==f.season)||(f.sport&&e.sport!==f.sport&&!eventGames(e).some(game=>game.sport===f.sport))||(f.team&&!eventTeamIds(e).includes(f.team))||(f.status&&e.status!==f.status)||(f.competition&&![e,...eventGames(e)].some(match=>competitionFilterId(competitionDetails(match,match.date||e.date))===f.competition)))return false;
  const q=norm(f.q);
+ if(f.person&&!eventCompanions(e).some(name=>personKey(name)===f.person))return false;
  if(!q)return true;
  const competition=competitionDetails(e);
  return norm([eventTitle(e),eventTeams(e),eventGames(e).map(game=>gameDescription(game,e.sport,e.date)).join(' '),e.date,e.sport,e.notes,e.result,groundName(e.venue),competition.name,competition.stage,competition.tier?englishTierLabel(competition.tier):'',e.companions].join(' ')).includes(q);
@@ -567,8 +590,8 @@ function wireExtraMatchFields(e,container){
 }
 function edit(){const e=draft,competition=competitionDetails(e);
  if(competition.id!==e.competition){e.competition=competition.id;e.stage=competition.stage}
- const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open">${matchResearchControls(e)}<div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition,competition.name)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${extraMatchFields(e,'extra')}</div>${tracksAttendanceDays(e.sport)?`<label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3" aria-describedby="eDaysHelp"><small id="eDaysHelp">Separate day numbers or full dates with commas or &amp;. For example, 2, 3 or 01/07/2026 &amp; 03/07/2026.</small>`:''}</section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label><input id="eCompanions" value="${esc(e.companions)}" placeholder="Optional"><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div><div id="programmeActions"></div><div id="programmeResearch" class="spaced"></div></section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
- const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes',eCompanions:'companions'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'){if(e.competition)$('pick-competition').textContent=competitionDetails(e).name;for(const game of eventGames(e))if(game.competition&&!game.date)$(`game-${game.id}-competition`).textContent=competitionDetails(game,e.date).name;}if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
+ const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open">${matchResearchControls(e)}<div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition,competition.name)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${extraMatchFields(e,'extra')}</div>${tracksAttendanceDays(e.sport)?`<label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3" aria-describedby="eDaysHelp"><small id="eDaysHelp">Separate day numbers or full dates with commas or &amp;. For example, 2, 3 or 01/07/2026 &amp; 03/07/2026.</small>`:''}</section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><label for="eCompanions">Who were you with?</label>${companionButton(e)}<label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card"><h2>Photographs & memorabilia</h2><p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><button type="button" id="choosePhotos" class="primary full spaced">＋ Take or choose photographs</button><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div><div id="programmeActions"></div><div id="programmeResearch" class="spaced"></div></section><section class="card"><h2>Relive the action</h2><p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}${button('Add a video link','video-add')}</div><div id="videoList"></div></section><section class="card"><h2>Links</h2>${button('Add a link','source-add')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
+ const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'){if(e.competition)$('pick-competition').textContent=competitionDetails(e).name;for(const game of eventGames(e))if(game.competition&&!game.date)$(`game-${game.id}-competition`).textContent=competitionDetails(game,e.date).name;}if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
  $('choosePhotos').onclick=()=>$('photosInput').click();
  wireScoreFields(e);
  wireExtraMatchFields(e,$('extraFields'));
@@ -638,7 +661,9 @@ function duplicateDialog(e,ds){modal('Possible duplicate',`<p class="muted">Choo
 function mergeEvents(old,inc){let out=structuredCloneSafe(old),conflicts=[];
  const oldCompetition=competitionDetails(old),incomingCompetition=competitionDetails(inc);
  out.competition=oldCompetition.id;out.stage=oldCompetition.stage;
- inc={...inc,competition:incomingCompetition.id,stage:incomingCompetition.stage};for(const k of ['sport','title','home','away','competition','stage','venue','result','companions']){if(!out[k]&&inc[k])out[k]=inc[k];else if(inc[k]&&out[k]!==inc[k]&&(k!=='result'||!equivalentFieldValue(out[k],inc[k]))&&(k!=='competition'||oldCompetition.name!==incomingCompetition.name))conflicts.push(`${k}: ${['home','away'].includes(k)?teamName(inc[k]):k==='venue'?groundName(inc[k]):k==='competition'?compName(inc[k]):inc[k]}`)}if(!out.date||inc.date?.startsWith(out.date)&&inc.date.length>out.date.length)out.date=inc.date;else if(inc.date&&out.date!==inc.date)conflicts.push('Date: '+inc.date);if(inc.status==='attended'||(inc.status==='tv'&&out.status!=='attended')||(out.status==='interested'&&inc.status==='planned'))out.status=inc.status;else if(inc.status!==out.status)conflicts.push('Other record type: '+statuses[inc.status]);out.fields={...(out.fields||{})};
+ inc={...inc,competition:incomingCompetition.id,stage:incomingCompetition.stage};for(const k of ['sport','title','home','away','competition','stage','venue','result']){if(!out[k]&&inc[k])out[k]=inc[k];else if(inc[k]&&out[k]!==inc[k]&&(k!=='result'||!equivalentFieldValue(out[k],inc[k]))&&(k!=='competition'||oldCompetition.name!==incomingCompetition.name))conflicts.push(`${k}: ${['home','away'].includes(k)?teamName(inc[k]):k==='venue'?groundName(inc[k]):k==='competition'?compName(inc[k]):inc[k]}`)}if(!out.date||inc.date?.startsWith(out.date)&&inc.date.length>out.date.length)out.date=inc.date;else if(inc.date&&out.date!==inc.date)conflicts.push('Date: '+inc.date);if(inc.status==='attended'||(inc.status==='tv'&&out.status!=='attended')||(out.status==='interested'&&inc.status==='planned'))out.status=inc.status;else if(inc.status!==out.status)conflicts.push('Other record type: '+statuses[inc.status]);out.fields={...(out.fields||{})};
+ const originalPeople=eventCompanions(out),combinedPeople=uniquePeople([...originalPeople,...eventCompanions(inc)]);
+ if(combinedPeople.length>originalPeople.length)setEventCompanions(out,combinedPeople);
  for(const key of Object.keys(out.fields))out.fields[key]=cleanMergeField(key,out.fields[key]);
  for(const [key,incoming] of Object.entries(inc.fields||{})){
   const current=out.fields[key],value=cleanMergeField(key,incoming);
@@ -654,6 +679,48 @@ function mergeEvents(old,inc){let out=structuredCloneSafe(old),conflicts=[];
  out.notes=[out.notes,inc.notes!==out.notes?inc.notes:'',conflicts.length?'Alternative details from merged record:\n'+conflicts.join('\n'):''].filter(Boolean).join('\n\n');out.attendanceDates=uniq([...eventDates(out),...eventDates(inc)]).sort();out.attendanceDayNumbers=uniq([...eventDayNumbers(out),...eventDayNumbers(inc)]).sort((a,b)=>a-b);if(!out.division&&inc.division)out.division=inc.division;if(eventGames(out).length||eventGames(inc).length)out.games=[...new Map([...eventGames(inc),...eventGames(out)].map(game=>[game.id,game])).values()];out.participants=uniq([...(out.participants||[]),...(inc.participants||[])]);out.photos=[...(out.photos||[])];for(const p of inc.photos||[])if(!out.photos.some(q=>q.id===p.id||(p.hash&&p.hash===q.hash)))out.photos.push(p);for(const k of ['videos','sources']){out[k]=[...(out[k]||[])];for(const v of inc[k]||[])if(!out[k].some(q=>q.url===v.url))out[k].push(v)}return out}
 function modal(title,html){$('modalTitle').textContent=title;$('modalBody').onclick=null;$('modalBody').innerHTML=html;$('overlay').hidden=false;$('overlay').scrollTop=0;document.querySelector('.sheet').scrollTop=0;document.body.style.overflow='hidden'}
 function closeModal(){$('overlay').hidden=true;document.body.style.overflow='';$('modalBody').innerHTML=''}
+function companionButton(event){
+ const names=eventCompanions(event);
+ return button(esc(names.join(', ')||'Choose or add people'),'choose-companions',`refpick ${names.length?'':'emptyref'}`,'id="eCompanions" aria-haspopup="dialog"');
+}
+function chooseCompanions(){
+ const event=draft;
+ const original=eventCompanions(event);
+ const chosen=new Map(original.map(name=>[personKey(name),name]));
+ const people=new Map(uniquePeople([...original,...collectionPeople()]).map(name=>[personKey(name),name]));
+ modal('Who were you with?',`<form id="addPersonForm"><label for="companionName">Add someone</label><div class="searchrow"><input id="companionName" type="text" autocomplete="off" placeholder="Name"><button type="submit" class="secondary">Add</button></div></form><div id="companionList" class="pickerlist"></div><button type="button" id="confirmCompanions" class="primary full spaced">Done</button>`);
+ const input=$('companionName'),list=$('companionList');
+ function draw(){
+  list.innerHTML=[...people].sort((a,b)=>a[1].localeCompare(b[1],'en-GB')).map(([key,name])=>`<label class="check" style="padding:4px 10px"><input type="checkbox" value="${esc(key)}" ${chosen.has(key)?'checked':''}> ${esc(name)}</label>`).join('');
+  list.hidden=!people.size;
+ }
+ list.onchange=ev=>{
+  const control=ev.target;
+  if(control.checked)chosen.set(control.value,people.get(control.value));
+  else chosen.delete(control.value);
+ };
+ function addName(){
+  const name=cleanPersonName(input.value);
+  if(!name)return;
+  const key=personKey(name);
+  if(!people.has(key))people.set(key,name);
+  chosen.set(key,people.get(key));
+  input.value='';draw();
+ }
+ $('addPersonForm').onsubmit=ev=>{ev.preventDefault();addName()};
+ $('confirmCompanions').onclick=()=>{
+  addName();
+  const names=[...chosen.values()];
+  if(names.length!==original.length||names.some(name=>!original.includes(name))){
+   setEventCompanions(event,names);
+   dirty=true;
+  }
+  closeModal();
+  $('eCompanions').outerHTML=companionButton(event);
+  $('eCompanions').focus();
+ };
+ draw();
+}
 const footballLeagueTiers=new Map(LEAGUES.map(([tier,name])=>[norm(name),tier]));
 const englishTierNames=['English Premier League','Championship','League One','League Two'];
 const englishTopTierByName=new Map([
@@ -822,15 +889,25 @@ function groundMemories(id){
  modal(groundName(id)||'Ground memories',records.length?'<div id="groundMemoryCards"></div><button type="button" class="secondary full spaced paged-more" id="moreGroundMemories" hidden>Load more memories</button>':'<p>No memories yet.</p>');
  if(records.length)paginateList($('groundMemoryCards'),$('moreGroundMemories'),records,memoryCard,25);
 }
-function exportPage(){let es;const seasons=uniq(state.events.map(footballSeason).filter(Boolean)).sort().reverse();main.innerHTML=`<h1>Export your collection</h1><p class="sub">Create a printable memory book or a spreadsheet from any selection of events.</p><div class="card"><h2>Choose events</h2>${filters(exportFilter,'ex')}<label for="exSeason">Football season</label><select id="exSeason" aria-describedby="exportSeasonHelp">${options(seasons.map(id=>({id,name:seasonLabel(id)})),exportFilter.season,'All seasons')}</select><small id="exportSeasonHelp">July to June. Select a season to show football events dated to at least the month.</small><div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}</div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><label class="check"><input type="checkbox" id="includePhotos" checked> Include programme and other photographs</label><button type="button" class="primary full spaced" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Photographs themselves are included in the full backup, not the spreadsheet.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
+function exportPage(){
+ const people=collectionPeople().map(name=>({id:personKey(name),name}));
+ if(exportFilter.person&&!people.some(person=>person.id===exportFilter.person)){
+  exportFilter.person='';
+  exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));
+ }
+ let es;const seasons=uniq(state.events.map(footballSeason).filter(Boolean)).sort().reverse();main.innerHTML=`<h1>Export your collection</h1><p class="sub">Create a memory book, download your photographs, or export a spreadsheet.</p><div class="card"><h2>Choose events</h2>${filters(exportFilter,'ex')}<label for="exPerson">Who you went with</label><select id="exPerson">${options(people,exportFilter.person,'All people')}</select><label for="exSeason">Football season</label><select id="exSeason" aria-describedby="exportSeasonHelp">${options(seasons.map(id=>({id,name:seasonLabel(id)})),exportFilter.season,'All seasons')}</select><small id="exportSeasonHelp">July to June. Select a season to show football events dated to at least the month.</small><div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}</div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><label class="check"><input type="checkbox" id="includePhotos" checked> Include programme and other photographs</label><button type="button" class="primary full spaced" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Photographs</h2><p class="muted spaced">Download the original photographs in folders for each selected event.</p>${button('Create photo ZIP','create-photo-zip','primary full spaced','id="createPhotoZip" disabled')}<p id="photoZipStatus" class="muted spaced" role="status"></p><div id="photoZipActions" class="row spaced" hidden></div></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Use the photo ZIP to download the original files.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
  function update(){
+  releasePhotoZip();
   es=sorted(state.events.filter(e=>matches(e,exportFilter)));
   const list=$('exportList');
   list.innerHTML='<p class="muted" id="exportCount" role="status"></p><div style="max-height:340px;overflow:auto"><div id="exportCards"></div><button type="button" class="secondary full spaced paged-more" id="moreExportEvents" hidden>Load more events</button></div>';
   let shown=0;
   function count(){
-   const selected=es.filter(e=>exportSelection.has(e.id)).length;
+   let selected=0,photos=0;
+   for(const event of es)if(exportSelection.has(event.id)){selected++;photos+=event.photos?.length||0}
    $('exportCount').textContent=`${showNumber(selected)} of ${showNumber(es.length)} selected${shown<es.length?` · ${showNumber(shown)} shown`:''}`;
+   $('createPhotoZip').disabled=!photos||Boolean(photoZip&&!photoZip.url);
+   if(!photoZip)$('photoZipStatus').textContent=`${showNumber(photos)} photograph${photos===1?'':'s'} selected.`;
   }
   const cards=$('exportCards');
   paginateList(cards,$('moreExportEvents'),es,e=>`<label class="check" style="border-bottom:1px solid var(--line);padding:6px 0"><input type="checkbox" data-export-id="${esc(e.id)}" ${exportSelection.has(e.id)?'checked':''}><span>${esc(eventTitle(e))}<br><small>${esc(displayDate(e.date))} · ${esc(e.sport)}</small></span></label>`,50,value=>{shown=value;count()});
@@ -839,16 +916,18 @@ function exportPage(){let es;const seasons=uniq(state.events.map(footballSeason)
    const id=ev.target.dataset.exportId;
    if(!id)return;
    if(ev.target.checked)exportSelection.add(id);else exportSelection.delete(id);
+   releasePhotoZip();
    count();
   };
  }
- const season=$('exSeason'),year=$('exYear'),sport=$('exSport');
+ const season=$('exSeason'),year=$('exYear'),sport=$('exSport'),person=$('exPerson');
  function selectMatching(){
   exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));
   update();
  }
  season.disabled=!!exportFilter.sport&&exportFilter.sport!=='Football';
  wireFilters(exportFilter,'ex',selectMatching);
+ person.onchange=()=>{exportFilter.person=person.value;selectMatching()};
  year.onchange=()=>{
   exportFilter.year=year.value;
   if(year.value)season.value=exportFilter.season='';
@@ -887,9 +966,126 @@ function eventRows(es){return es.map(e=>[e.id,e.sport,e.date,statuses[e.status],
 function csvCell(v){let s=String(v??'');if(/^[\t\r\n ]*[=+\-@]/.test(s)&&!/^[-+]?\d+(\.\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function download(blob,filename){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 function csvExport(){download(new Blob(['\ufeff'+[csvHead,...eventRows(exportEvents())].map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'I-Was-There-'+today()+'.csv');flash('Spreadsheet exported.')}
-const encoder=new TextEncoder();const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0});function crc32(data){let c=0xffffffff;for(let b of data)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
-// ZIP stored method, no external library. Spreadsheet strings use inlineStr, never formula cells.
-function zipFiles(files){let parts=[],directory=[],offset=0,ds=0;const wr=(n,arr)=>{let a=new Uint8Array(n),d=new DataView(a.buffer);for(let [p,b,v] of arr)d[b===2?'setUint16':'setUint32'](p,v,true);return a};for(const [filename,value] of Object.entries(files)){let n=encoder.encode(filename),data=typeof value==='string'?encoder.encode(value):value,c=crc32(data),head=wr(30,[[0,4,0x04034b50],[4,2,20],[6,2,0x800],[14,4,c],[18,4,data.length],[22,4,data.length],[26,2,n.length]]);parts.push(head,n,data);let cd=wr(46,[[0,4,0x02014b50],[4,2,20],[6,2,20],[8,2,0x800],[16,4,c],[20,4,data.length],[24,4,data.length],[28,2,n.length],[42,4,offset]]);directory.push(cd,n);ds+=cd.length+n.length;offset+=head.length+n.length+data.length}let e=wr(22,[[0,4,0x06054b50],[8,2,Object.keys(files).length],[10,2,Object.keys(files).length],[12,4,ds],[16,4,offset]]);return new Blob([...parts,...directory,e],{type:'application/zip'})}
+const encoder=new TextEncoder();
+const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0});
+function crc32(data){
+ let crc=0xffffffff;
+ for(let i=0;i<data.length;i++)crc=crcTable[(crc^data[i])&255]^(crc>>>8);
+ return (crc^0xffffffff)>>>0;
+}
+// Stored ZIP entries retain original image bytes. Each entry becomes a Blob before the next image is read.
+function createZip(){
+ const parts=[],directory=[];
+ let offset=0,directorySize=0;
+ function header(size,fields){
+  const bytes=new Uint8Array(size),view=new DataView(bytes.buffer);
+  for(const [position,width,value] of fields)view[width===2?'setUint16':'setUint32'](position,value,true);
+  return bytes;
+ }
+ function add(filename,value){
+  const name=encoder.encode(filename),data=typeof value==='string'?encoder.encode(value):value;
+  const entrySize=30+name.length+data.length,centralSize=46+name.length;
+  if(name.length>0xffff||parts.length>=0xffff||offset+entrySize+directorySize+centralSize+22>0xffffffff){
+   throw Error('This selection is too large for one ZIP. Select fewer events and try again.');
+  }
+  const crc=crc32(data);
+  const local=header(30,[[0,4,0x04034b50],[4,2,20],[6,2,0x800],[12,2,0x21],[14,4,crc],[18,4,data.length],[22,4,data.length],[26,2,name.length]]);
+  const central=header(46,[[0,4,0x02014b50],[4,2,20],[6,2,20],[8,2,0x800],[14,2,0x21],[16,4,crc],[20,4,data.length],[24,4,data.length],[28,2,name.length],[42,4,offset]]);
+  parts.push(new Blob([local,name,data]));
+  directory.push(central,name);
+  directorySize+=centralSize;
+  offset+=entrySize;
+ }
+ function finish(){
+  const count=parts.length;
+  const end=header(22,[[0,4,0x06054b50],[8,2,count],[10,2,count],[12,4,directorySize],[16,4,offset]]);
+  return new Blob([...parts,...directory,end],{type:'application/zip'});
+ }
+ return {add,finish};
+}
+function zipFiles(files){
+ const zip=createZip();
+ for(const [name,value] of Object.entries(files))zip.add(name,value);
+ return zip.finish();
+}
+let photoZip=null;
+function releasePhotoZip(){
+ if(photoZip?.url)URL.revokeObjectURL(photoZip.url);
+ photoZip=null;
+ const actions=$('photoZipActions');
+ if(actions){actions.hidden=true;actions.replaceChildren()}
+}
+function zipName(value,fallback){
+ const clean=String(value??'').replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g,'-').trim().replace(/^\.+|[. ]+$/g,'');
+ return clean||fallback;
+}
+function photoZipName(photo,index,subtype){
+ const name=zipName(photo.name,'Photograph');
+ const extension=name.match(/\.[a-z0-9]{1,10}$/i)?.[0];
+ const suffix=extension||'.'+(subtype==='jpeg'?'jpg':subtype.replace(/^x-/,'').split(/[.+]/)[0]||'image');
+ const base=extension?name.slice(0,-extension.length):name;
+ return `${String(index+1).padStart(2,'0')} - ${base.slice(0,100)}${suffix}`;
+}
+async function createPhotoZip(){
+ const control=$('createPhotoZip');
+ if(!control||control.disabled)return;
+ const events=exportEvents().filter(event=>event.photos?.length);
+ const total=events.reduce((count,event)=>count+event.photos.length,0);
+ if(!total)return;
+ releasePhotoZip();
+ const job=photoZip={url:'',file:null};
+ const status=$('photoZipStatus'),actions=$('photoZipActions');
+ control.disabled=true;
+ status.textContent='Creating photo ZIP…';
+ try{
+  const zip=createZip();
+  let added=0;
+  for(const [eventIndex,event] of events.entries()){
+   const folder=`${String(eventIndex+1).padStart(3,'0')} - ${zipName(event.date,'Undated')} - ${zipName(eventTitle(event),'Memory').slice(0,100)}`;
+   for(const [photoIndex,photo] of event.photos.entries()){
+    const format=/^data:image\/([a-z0-9.+-]+);base64,/i.exec(photo.data||'');
+    if(!format)throw Error('An original photograph could not be read.');
+    const response=await fetch(photo.data);
+    const data=new Uint8Array(await response.arrayBuffer());
+    if(photoZip!==job)return;
+    if(!response.ok||!data.length)throw Error('An original photograph could not be read.');
+    zip.add(folder+'/'+photoZipName(photo,photoIndex,format[1].toLowerCase()),data);
+    added++;
+    if(added%10===0)status.textContent=`Creating photo ZIP · ${showNumber(added)} of ${showNumber(total)} photographs…`;
+   }
+  }
+  const blob=zip.finish(),filename='I-Was-There-photos-'+today()+'.zip';
+  job.url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.className='primary';link.href=job.url;link.download=filename;link.textContent='Download ZIP';
+  actions.append(link);
+  if(typeof File==='function'&&navigator.share&&navigator.canShare){
+   try{
+    const file=new File([blob],filename,{type:blob.type});
+    if(navigator.canShare({files:[file]})){
+     job.file=file;
+     actions.insertAdjacentHTML('beforeend',button('Share / Save to Files','share-photo-zip'));
+    }
+   }catch{}
+  }
+  actions.hidden=false;
+  status.textContent=`ZIP ready · ${showNumber(total)} original photograph${total===1?'':'s'}.`;
+ }catch(error){
+  if(photoZip!==job)return;
+  releasePhotoZip();
+  status.textContent=error instanceof TypeError?'An original photograph could not be read.':error.message;
+  control.disabled=false;
+ }finally{
+  if(photoZip===job)control.disabled=false;
+ }
+}
+async function sharePhotoZip(){
+ const file=photoZip?.file;
+ if(!file)return;
+ try{await navigator.share({files:[file],title:'I Was There photographs'})}catch(error){
+  if(error.name!=='AbortError')flash('Sharing was unavailable. Use Download ZIP to save the file.');
+ }
+}
 function xesc(v){return esc(String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'')).replace(/&#39;/g,'&apos;')}
 function colName(n){let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s}
 function workbook(sheets){const hdr='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';let files={},ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rels='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pr='http://schemas.openxmlformats.org/package/2006/relationships';files['[Content_Types].xml']=hdr+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`;files['_rels/.rels']=hdr+`<Relationships xmlns="${pr}"><Relationship Id="rId1" Type="${rels}/officeDocument" Target="xl/workbook.xml"/></Relationships>`;files['xl/workbook.xml']=hdr+`<workbook xmlns="${ns}" xmlns:r="${rels}"><sheets>${sheets.map((s,i)=>`<sheet name="${xesc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`;files['xl/_rels/workbook.xml.rels']=hdr+`<Relationships xmlns="${pr}">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${rels}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="${rels}/styles" Target="styles.xml"/></Relationships>`;files['xl/styles.xml']=hdr+`<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF173D32"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;for(const [i,s] of sheets.entries()){let rows=s.rows,n=s.rows[0].length;files[`xl/worksheets/sheet${i+1}.xml`]=hdr+`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${rows[0].map((h,c)=>`<col min="${c+1}" max="${c+1}" width="${/Memor|details|links|sources|filenames/i.test(h)?42:Math.max(14,Math.min(30,h.length+6))}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r,j)=>`<row r="${j+1}">${r.map((v,k)=>`<c r="${colName(k)}${j+1}" ${j===0?'s="1"':''} t="inlineStr"><is><t xml:space="preserve">${xesc(String(v??'').slice(0,32767))}</t></is></c>`).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${colName(n-1)}${rows.length}"/></worksheet>`}return zipFiles(files)}
@@ -1544,6 +1740,7 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'calendar-event':calendar(e);break;
  case 'delete-event':if(confirm('Delete this memory and its attached photographs from this device? Older backup copies may still contain it.')){state.events=state.events.filter(x=>x.id!==id);await persist();nav('archive',{force:true});flash('Memory deleted.')}break;
  case 'download-photo':{let p=state.events.find(x=>x.id===detailId)?.photos.find(p=>p.id===id);if(p){let r=await fetch(p.data);download(await r.blob(),p.name||'photograph.jpg')}break}
+ case 'choose-companions':chooseCompanions();break;
  case 'edit-photo':photoEdit(id);break;
  case 'remove-photo':if(confirm('Remove this photograph from the draft?')){draft.photos=draft.photos.filter(x=>x.id!==id);dirty=true;photoGallery();dupHint()}break;
  case 'web-match':
@@ -1571,6 +1768,8 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'map-ground-search':window.open('https://www.openstreetmap.org/search?query='+encodeURIComponent(($('refName')?.value||'')+' '+($('refCity')?.value||'')),'_blank','noopener');break;
  case 'export-all':exportSelection=new Set(state.events.filter(x=>matches(x,exportFilter)).map(x=>x.id));exportPage();break;
  case 'export-none':exportSelection.clear();exportPage();break;
+ case 'create-photo-zip':await createPhotoZip();break;
+ case 'share-photo-zip':await sharePhotoZip();break;
  case 'preview-book':previewBook();break;
  case 'close-book':closeBook();break;
  case 'create-pdf':await createBookFile();break;
