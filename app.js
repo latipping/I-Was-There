@@ -206,12 +206,16 @@ function sportsForRecords(current){
  const recorded=new Set(state.events.flatMap(event=>[event.sport,...eventGames(event).map(game=>game.sport)]));
  return sportsInDisplayOrder().filter(sport=>!sport.removed||recorded.has(sport.name)||sport.name===current).map(sport=>sport.name);
 }
+const competitionRound=/(?:(?:league phase|group stage|group [A-Z])[\s,–—-]+match\s*day\s*\d+|match\s*day\s*\d+|(?:gameweek|matchweek)\s*\d+|round of \d+|round\s+\d+(?:\s+(?:proper|qualifying))?|(?:first|second|third|fourth|fifth|sixth) (?:qualifying )?round(?: proper)?|(?:quarter|semi)[ -]?finals?|final|group stage|league phase|group [A-Z])/.source;
+const competitionLeg=/(?:(?:first|second|1st|2nd|[12])\s+leg|leg\s+[12])/.source;
+const stageWithLeg=String.raw`${competitionRound}(?:(?:\s*[,;·:–—-]\s*|\s+)${competitionLeg}|\s*\(${competitionLeg}\))?`;
+const competitionStagePattern=new RegExp(String.raw`^(.+?)(?:\s+[·–—-]\s*|\s*[,:(]\s*|\s+)(${stageWithLeg}|${competitionLeg})\)?$`,'i');
 function splitCompetitionStage(value){
  const name=String(value??'').trim();
- const parts=name.match(/^(.+?)(?:\s+[·–—-]\s*|\s*[,:(]\s*|\s+)((?:league phase|group stage|group [A-Z])[\s,–—-]+match\s*day\s*\d+|match\s*day\s*\d+|(?:gameweek|matchweek)\s*\d+|round of \d+|round\s+\d+(?:\s+(?:proper|qualifying))?|(?:first|second|third|fourth|fifth|sixth) (?:qualifying )?round(?: proper)?|(?:quarter|semi)[ -]?finals?|final|group stage|league phase|group [A-Z])\)?$/i);
+ const parts=name.match(competitionStagePattern);
  return parts?{name:parts[1].trim().replace(/[·–—-]\s*$/,'').trim(),stage:parts[2].trim()}:{name,stage:''};
 }
-const competitionAliases={'english premier league':'premier league','football league cup':'league cup','the fa cup':'fa cup','champions league':'uefa champions league'};
+const competitionAliases={'english premier league':'premier league','football league cup':'league cup','the fa cup':'fa cup','champions league':'uefa champions league','europa league':'uefa europa league'};
 function findCompetition(sport,name,date){
  const key=norm(name);
  const canonical=sport==='Football'?norm(footballDivision(name,date)?.name)||competitionAliases[key]||key:key;
@@ -220,7 +224,8 @@ function findCompetition(sport,name,date){
 function competitionDetails(e,date=e.date){
  const record=ref('competitions',e.competition);
  const parts=splitCompetitionStage(record?.name);
- const base=record&&parts.stage&&findCompetition(record.sport,parts.name,date);
+ const uefaLeague=record?.sport==='Football'&&/^(?:uefa )?(?:champions|europa) league$/.test(norm(parts.name));
+ const base=record&&(parts.stage||uefaLeague)&&findCompetition(record.sport,parts.name,date);
  const resolved=base||record;
  const name=resolved?.name||'';
  const division=resolved?.sport==='Football'?footballDivision(name,date):undefined;
