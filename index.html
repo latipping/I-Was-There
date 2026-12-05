@@ -1,5 +1,54 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no"><meta name="theme-color" content="#173d32"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><title>I Was There</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="vendor/leaflet/leaflet.css"><link rel="stylesheet" href="style.css"></head>
-<body><header class="mast"><div class="brand"><span class="crest" aria-hidden="true"><svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" focusable="false"><rect x="2" y="3" width="20" height="14" rx="1"/><path d="M12 3v14M2 6.5h4v7H2m20-7h-4v7h4"/><circle cx="12" cy="10" r="2.5"/></svg></span><div class="brandname">I Was There</div></div><button class="headbtn" id="settingsBtn" aria-label="Settings">⚙</button></header>
+<html lang="en-GB" data-launching>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no">
+<meta name="theme-color" content="#173d32">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>I Was There</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+html[data-launching],html[data-launching] body{background:#173d32}
+html[data-launching] body{overflow:hidden}
+html[data-launching] .mast,html[data-launching] #main,html[data-launching] #nav{visibility:hidden}
+#launch{position:fixed;top:0;right:0;bottom:0;left:0;z-index:200;display:grid;place-items:center;background:#173d32;color:white;text-align:center;font:16px/1.5 system-ui,-apple-system,sans-serif}
+#launch img{display:block;width:144px;height:144px;margin:0 auto 10px}
+#launch p{margin:0}
+#launchNoJS{display:none}
+#launchRetry{margin-top:14px;min-height:44px;padding:8px 16px;border:1px solid white;border-radius:9px;background:transparent;color:white;font:inherit}
+</style>
+<noscript><style>#launchStatus{display:none}#launchNoJS{display:block}</style></noscript>
+</head>
+<body>
+<div id="launch">
+  <div>
+    <img src="icon-192.png" width="144" height="144" alt="I Was There">
+    <p id="launchStatus" role="status">Opening your collection…</p>
+    <button id="launchRetry" type="button" hidden>Try again</button>
+    <p id="launchNoJS">Enable JavaScript to open your collection.</p>
+  </div>
+</div>
+<!-- The launch screen can paint while the app styles load. -->
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<header class="mast"><div class="brand"><span class="crest" aria-hidden="true"><svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" focusable="false"><rect x="2" y="3" width="20" height="14" rx="1"/><path d="M12 3v14M2 6.5h4v7H2m20-7h-4v7h4"/><circle cx="12" cy="10" r="2.5"/></svg></span><div class="brandname">I Was There</div></div><button class="headbtn" id="settingsBtn" aria-label="Settings">⚙</button></header>
 <main id="main" aria-live="polite"></main><nav id="nav" aria-label="Main navigation"><button data-page="home">⌂<span>Home</span></button><button data-page="archive">▤<span>Memories</span></button><button data-page="add" class="addnav">＋<span>Add</span></button><button data-page="map">⌖<span>Grounds</span></button><button data-page="export">↗<span>Export</span></button></nav>
-<div id="overlay" hidden><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="sheethead"><h2 id="modalTitle"></h2><button id="closeModal" aria-label="Close">✕</button></div><div id="modalBody"></div></section></div><div id="toast" role="status" hidden></div><div id="bookPrint"></div><script src="seed.js"></script><script src="pdf-book.js"></script><script src="vendor/leaflet/leaflet.js"></script><script src="app.js"></script></body></html>
+<div id="overlay" hidden><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="sheethead"><h2 id="modalTitle"></h2><button id="closeModal" aria-label="Close">✕</button></div><div id="modalBody"></div></section></div><div id="toast" role="status" hidden></div><div id="bookPrint"></div>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const launch=document.getElementById('launch');
+ if(!launch||launch.hasAttribute('data-opening'))return;
+ document.getElementById('launchStatus').textContent='I Was There could not load.';
+ const retry=document.getElementById('launchRetry');
+ retry.hidden=false;
+ retry.onclick=()=>location.reload();
+});
+</script>
+<script defer src="seed.js"></script>
+<script defer src="pdf-book.js"></script>
+<script defer src="vendor/leaflet/leaflet.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>
