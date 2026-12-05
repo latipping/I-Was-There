@@ -14,8 +14,14 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 .booktoolbar{top:env(safe-area-inset-top, 0px);display:grid;gap:8px}
 .booktoolbar .row[hidden],#photoZipActions[hidden]{display:none}
 .attachment-heading{flex-wrap:nowrap}
+.attachment-actions{display:flex;align-items:center;flex-shrink:0}
 .attachment-add{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border-radius:50%;background:transparent;color:var(--green)}
 .attachment-add span{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--line);border-radius:50%;background:#edf1e9;font-size:23px;line-height:1}
+.saved-link{display:flex;align-items:center;gap:8px}
+.saved-link a{flex:1;min-width:0}
+.link-select-box{display:grid;place-items:center;flex:0 0 44px;height:44px;margin:0}
+.link-select-box input{margin:0}
+.link-select-box[hidden],[data-delete-links][hidden]{display:none}
 .booktoolbar .muted{font-size:13px}
 .booktoolbar a{min-height:46px}
 @media(max-width:350px){.brandname{font-size:23px}.crest{width:35px;height:35px}.mast{gap:7px}.brand{gap:7px}}

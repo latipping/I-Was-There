@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.17', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.18', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -445,8 +445,8 @@ const eventPhoto=e=>(e.photos||[]).find(p=>p.category==='Programme')||(e.photos|
 const imageTag=(p,cls='',alt='')=>p?.data&&/^data:image\/[a-z0-9.+-]+;base64,/i.test(p.data)?`<img class="${cls}" src="${esc(p.data)}" alt="${esc(alt||p.caption||p.category||'Photograph')}" loading="lazy">`:'';
 const backupStatus=()=>`<div class="backupstatus"><span class="dot ${config.lastCloudRevision===state.revision?'ok':''}"></span><div>${config.lastCloudRevision===state.revision?'Private cloud backup up to date':config.lastCloud?'Changes may not yet be backed up':'No automatic backup confirmed'}<br><small>${config.lastCloud?'Cloud: '+esc(new Date(config.lastCloud).toLocaleString('en-GB'))+' · ':''}${config.lastManual?'Last export: '+esc(new Date(config.lastManual).toLocaleDateString('en-GB')):'Export a copy to iCloud Drive'}</small></div></div>`;
 function button(label,action,cls='secondary',more=''){return `<button type="button" class="${cls}" data-act="${action}" ${more}>${label}</button>`}
-function attachmentHeading(title,label,attributes){
- return `<div class="row between attachment-heading"><h2>${esc(title)}</h2><button type="button" class="attachment-add" aria-label="${esc(label)}" ${attributes}><span aria-hidden="true">+</span></button></div>`;
+function attachmentHeading(title,label,attributes,actions=''){
+ return `<div class="row between attachment-heading"><h2>${esc(title)}</h2><div class="attachment-actions">${actions}<button type="button" class="attachment-add" aria-label="${esc(label)}" ${attributes}><span aria-hidden="true">+</span></button></div></div>`;
 }
 function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob?.controller.abort();researchJob=null;if(page==='export'&&p!=='export')releasePhotoZip();page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
 function render(){if(mapObj){try{mapObj.remove()}catch{}mapObj=null}document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='home')home();else if(page==='archive')archive();else if(page==='add')edit();else if(page==='map')grounds();else if(page==='export')exportPage();else if(page==='settings')settings();else if(page==='detail')detail();if(storageError)main.insertAdjacentHTML('afterbegin',`<div class="notice warn">${esc(storageError)}</div>`)}
@@ -909,10 +909,64 @@ function addSport(forDraft=false){
   }
  };
 }
-let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if(!e){nav('archive',{force:true});return}const heading=memoryHeading(e),competition=competitionDetails(e),addingPhoto=quickPhotoUploads.has(e.id);main.innerHTML=`${button('‹ All memories','archive','plain')}<div class="card detail-summary"><div class="row between"><span class="eyebrow">${esc(e.sport)} · ${esc(displayDate(e.date))}</span><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span></div><h1 class="detailtitle spaced">${esc(heading.title)}</h1>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([matchCategory(e),competition.name,competition.stage,groundName(e.venue)].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p class="muted">Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<div class="spaced"><small>${esc(k)}</small><div>${esc(v)}</div></div>`).join('')}<div class="row spaced">${button('Edit memory','edit-event','primary',`data-id="${esc(e.id)}" ${addingPhoto?'disabled':''}`)}${future(e)?button('I was there!','mark-attended','secondary',`data-id="${esc(e.id)}"`):''}${future(e)&&e.date?.length===10?button('Add to calendar','calendar-event','secondary',`data-id="${esc(e.id)}"`):''}</div></div>${eventGames(e).length?`<section class="card"><h2>More matches at this event</h2><ul class="links">${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport,e.date))}</span></li>`).join('')}</ul></section>`:''}<section class="card"><h2>My memories</h2>${companionNote(e)?`<small>${esc(companionNote(e))}</small>`:''}<p style="white-space:pre-wrap" class="spaced">${esc(e.notes||'No recollections added yet.')}</p></section><section class="card">${attachmentHeading('Programme & photographs','Add a photo',`id="detailAddPhoto" ${addingPhoto?'disabled':''}`)}<input id="detailPhotosInput" type="file" accept="image/*" multiple hidden><p id="detailPhotoStatus" class="muted" role="status">${addingPhoto?'Adding photos…':''}</p>${e.photos?.length?e.photos.map(p=>`<figure style="margin:14px 0">${imageTag(p,'detailphoto')||'<p class="muted">This image format is not previewable on this browser; the original is retained.</p>'}<figcaption class="muted">${esc(p.category)}${p.caption?' · '+esc(p.caption):''}</figcaption>${button('Save original','download-photo','plain',`data-id="${esc(p.id)}"`)}</figure>`).join(''):'<p class="muted spaced">No photographs added yet.</p>'}</section><section class="card">${attachmentHeading('Video links','Add a video link',`data-act="video-add" data-id="${esc(e.id)}"`)}${e.videos?.length?`<ul class="links">${e.videos.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">▶ ${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:'<p class="muted">No footage linked yet.</p>'}<a class="secondary spaced" href="${esc(ytSearchURL(e))}" target="_blank" rel="noopener">Search YouTube</a></section><section class="card">${attachmentHeading('Links','Add a link',`data-act="source-add" data-id="${esc(e.id)}"`)}${e.sources?.length?`<ul class="links">${e.sources.map(v=>`<li><a href="${esc(safeUrl(v.url)||'#')}" target="_blank" rel="noopener">${esc(v.title||v.url)}</a></li>`).join('')}</ul>`:'<p class="muted">No links yet.</p>'}</section><div class="row">${button('Delete memory','delete-event','danger',`data-id="${esc(e.id)}"`)}</div>`
+let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if(!e){nav('archive',{force:true});return}const heading=memoryHeading(e),competition=competitionDetails(e),addingPhoto=quickPhotoUploads.has(e.id);main.innerHTML=`${button('‹ All memories','archive','plain')}<div class="card detail-summary"><div class="row between"><span class="eyebrow">${esc(e.sport)} · ${esc(displayDate(e.date))}</span><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span></div><h1 class="detailtitle spaced">${esc(heading.title)}</h1>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([matchCategory(e),competition.name,competition.stage,groundName(e.venue)].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p class="muted">Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<div class="spaced"><small>${esc(k)}</small><div>${esc(v)}</div></div>`).join('')}<div class="row spaced">${button('Edit memory','edit-event','primary',`data-id="${esc(e.id)}" ${addingPhoto?'disabled':''}`)}${future(e)?button('I was there!','mark-attended','secondary',`data-id="${esc(e.id)}"`):''}${future(e)&&e.date?.length===10?button('Add to calendar','calendar-event','secondary',`data-id="${esc(e.id)}"`):''}</div></div>${eventGames(e).length?`<section class="card"><h2>More matches at this event</h2><ul class="links">${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport,e.date))}</span></li>`).join('')}</ul></section>`:''}<section class="card"><h2>My memories</h2>${companionNote(e)?`<small>${esc(companionNote(e))}</small>`:''}<p style="white-space:pre-wrap" class="spaced">${esc(e.notes||'No recollections added yet.')}</p></section><section class="card">${attachmentHeading('Programme & photographs','Add a photo',`id="detailAddPhoto" ${addingPhoto?'disabled':''}`)}<input id="detailPhotosInput" type="file" accept="image/*" multiple hidden><p id="detailPhotoStatus" class="muted" role="status">${addingPhoto?'Adding photos…':''}</p>${e.photos?.length?e.photos.map(p=>`<figure style="margin:14px 0">${imageTag(p,'detailphoto')||'<p class="muted">This image format is not previewable on this browser; the original is retained.</p>'}<figcaption class="muted">${esc(p.category)}${p.caption?' · '+esc(p.caption):''}</figcaption>${button('Save original','download-photo','plain',`data-id="${esc(p.id)}"`)}</figure>`).join(''):'<p class="muted spaced">No photographs added yet.</p>'}</section>${savedLinksSection(e,'videos')}${savedLinksSection(e,'sources')}<div class="row">${button('Delete memory','delete-event','danger',`data-id="${esc(e.id)}"`)}</div>`
  const input=$('detailPhotosInput');
  $('detailAddPhoto').onclick=()=>input.click();
  input.onchange=()=>addMemoryPhotographs(e.id,input);
+ wireSavedLinks(e,'videos');
+ wireSavedLinks(e,'sources');
+}
+function savedLinksSection(event,key){
+ const video=key==='videos',links=event[key]||[],label=video?'video links':'links';
+ const select=links.length?`<button type="button" class="plain" data-select-links aria-label="Select ${label}" aria-expanded="false">Select</button>`:'';
+ const heading=attachmentHeading(video?'Video links':'Links',video?'Add a video link':'Add a link',`data-act="${video?'video-add':'source-add'}" data-id="${esc(event.id)}"`,select);
+ const list=links.length?`<ul class="links">${links.map((link,index)=>{
+  const name=esc(link.title||link.url);
+  return `<li class="saved-link"><label class="link-select-box" hidden><input type="checkbox" data-link-index="${index}" aria-label="Select ${name}"></label><a href="${esc(safeUrl(link.url)||'#')}" target="_blank" rel="noopener">${video?'▶ ':''}${name}</a></li>`;
+ }).join('')}</ul><button type="button" class="danger" data-delete-links aria-label="Delete selected ${label}" disabled hidden>Delete selected</button>`:`<p class="muted">${video?'No footage linked yet.':'No links yet.'}</p>`;
+ const search=video?`<a class="secondary spaced" href="${esc(ytSearchURL(event))}" target="_blank" rel="noopener">Search YouTube</a>`:'';
+ return `<section class="card" id="saved-${key}">${heading}${list}${search}</section>`;
+}
+function wireSavedLinks(event,key){
+ const section=$(`saved-${key}`),select=section.querySelector('[data-select-links]');
+ if(!select)return;
+ const links=[...event[key]],remove=section.querySelector('[data-delete-links]');
+ const checks=[...section.querySelectorAll('[data-link-index]')];
+ const label=key==='videos'?'video links':'links';
+ let selecting=false;
+ select.onclick=()=>{
+  selecting=!selecting;
+  select.textContent=selecting?'Cancel':'Select';
+  select.setAttribute('aria-label',selecting?`Cancel ${label} selection`:`Select ${label}`);
+  select.setAttribute('aria-expanded',String(selecting));
+  for(const check of checks){check.checked=false;check.parentElement.hidden=!selecting}
+  remove.hidden=!selecting;remove.disabled=true;
+ };
+ for(const check of checks)check.onchange=()=>remove.disabled=!checks.some(input=>input.checked);
+ remove.onclick=async()=>{
+  if(remove.disabled||!state.events.includes(event))return;
+  const selected=new Set(checks.filter(check=>check.checked).map(check=>links[Number(check.dataset.linkIndex)]));
+  const original=event[key],remaining=original.filter(link=>!selected.has(link));
+  const count=original.length-remaining.length;
+  if(!count)return;
+  select.disabled=true;remove.disabled=true;
+  for(const check of checks)check.disabled=true;
+  const oldUpdatedAt=event.updatedAt,updatedAt=new Date().toISOString();
+  event[key]=remaining;event.updatedAt=updatedAt;
+  const operation=persist(),queued=saveQueue;
+  try{
+   await operation;
+   flash(count===1?'Link deleted.':`${count} links deleted.`);
+  }catch(error){
+   console.error(error);
+   if(saveQueue===queued&&event[key]===remaining){
+    event[key]=original;
+    if(event.updatedAt===updatedAt)event.updatedAt=oldUpdatedAt;
+   }
+  }finally{
+   if(page==='detail'&&detailId===event.id)render();
+  }
+ };
 }
 function calendar(e){let d=e.date.replace(/-/g,''),end=new Date(e.date+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+1);const icsEsc=v=>String(v||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');download(new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//I Was There//EN\r\nBEGIN:VEVENT\r\nUID:${e.id}@iwasthere\r\nDTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}\r\nDTSTART;VALUE=DATE:${d}\r\nDTEND;VALUE=DATE:${end.toISOString().slice(0,10).replace(/-/g,'')}\r\nSUMMARY:${icsEsc(eventTitle(e))}\r\nLOCATION:${icsEsc(groundName(e.venue))}\r\nDESCRIPTION:Check actual match time with the club. Remember to photograph your programme.\r\nBEGIN:VALARM\r\nTRIGGER:-PT9H\r\nACTION:DISPLAY\r\nDESCRIPTION:Matchday\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`],{type:'text/calendar'}),'matchday.ics');flash('Calendar file created. Confirm the time in your calendar.');}
 const ukMapBounds=[[49.8,-8.7],[60.9,2.2]];
