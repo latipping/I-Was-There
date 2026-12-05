@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.15', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.16', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -87,7 +87,7 @@ function applyVenueCatalogue(collection){
  collection.venueCatalogueVersion=2;
  return true;
 }
-let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:'',person:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
+let state,db,page='home',draft=null,dirty=false,filter={q:'',year:'',sport:'',team:'',status:'',competition:'',person:''},selected=new Set(),mapYear='',mapSport='',mapMode='pins',mapTeam='',mapObj=null,exportSelection=new Set(),exportFilter={year:'',season:'',sport:'',team:'',status:'attended',competition:'',person:''},bookTitle='My Sporting Life',bookStyle='memoir',storageError='',toastTimer,saveQueue=Promise.resolve(),autoTimer,autoRunning=false,autoAgain=false;
 let config={auto:false,token:'',endpoint:'',lastCloud:'',lastManual:'',lastCloudRevision:-1,geminiModel:'gemini-2.5-flash',openaiModel:'gpt-5-mini',grounding:false};
 try{Object.assign(config,JSON.parse(localStorage.getItem('iwt-config')||'{}'))}catch{};
 const researchKeysStorage='iwt-research-keys';
@@ -500,10 +500,14 @@ function matches(e,f){
 function options(a,sel,placeholder='All'){return `<option value="">${esc(placeholder)}</option>`+a.map(v=>{let x=typeof v==='string'?{id:v,name:v}:v;return `<option value="${esc(x.id)}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`}).join('')}
 function teamFilters(es){return uniq(es.flatMap(eventTeamIds)).filter(Boolean).map(id=>ref('teams',id)).filter(Boolean)
  .map(team=>({id:team.id,name:`${teamDisplayName(team)} · ${divisions[teamDivision(team)]}`})).sort((a,b)=>a.name.localeCompare(b.name));}
-function filters(f,prefix){let years=uniq(state.events.map(e=>e.date?.slice(0,4)).filter(Boolean)).sort().reverse();return `<div class="grid2"><div><label for="${prefix}Year">Year</label><select id="${prefix}Year">${options(years,f.year,'All years')}</select></div><div><label for="${prefix}Sport">Sport</label><select id="${prefix}Sport">${options(sportsForRecords(f.sport),f.sport,'All sports')}</select></div><div><label for="${prefix}Team">Team / competitor</label><select id="${prefix}Team">${options(teamFilters(state.events),f.team,'All teams')}</select></div><div><label for="${prefix}Status">Attendance</label><select id="${prefix}Status">${options(Object.entries(statuses).map(([id,name])=>({id,name})),f.status,'All records')}</select></div><div><label for="${prefix}Competition">Competition</label><select id="${prefix}Competition">${options(competitionFilters(f.competition),f.competition,'All competitions')}</select></div></div>`}
-function wireFilters(f,prefix,fn){for(let k of ['Year','Sport','Team','Status','Competition']){let el=$(prefix+k);if(el)el.onchange=()=>{f[k.toLowerCase()]=el.value;fn()}}}
+const filterFields=['Year','Sport','Team','Status','Competition','Person'];
+const peopleFilterOptions=()=>collectionPeople().map(name=>({id:personKey(name),name}));
+function filters(f,prefix,people){let years=uniq(state.events.map(e=>e.date?.slice(0,4)).filter(Boolean)).sort().reverse();return `<div class="grid2"><div><label for="${prefix}Year">Year</label><select id="${prefix}Year">${options(years,f.year,'All years')}</select></div><div><label for="${prefix}Sport">Sport</label><select id="${prefix}Sport">${options(sportsForRecords(f.sport),f.sport,'All sports')}</select></div><div><label for="${prefix}Team">Team / competitor</label><select id="${prefix}Team">${options(teamFilters(state.events),f.team,'All teams')}</select></div><div><label for="${prefix}Status">Attendance</label><select id="${prefix}Status">${options(Object.entries(statuses).map(([id,name])=>({id,name})),f.status,'All records')}</select></div><div><label for="${prefix}Competition">Competition</label><select id="${prefix}Competition">${options(competitionFilters(f.competition),f.competition,'All competitions')}</select></div></div><label for="${prefix}Person">Who you went with</label><select id="${prefix}Person">${options(people,f.person,'All people')}</select>`}
+function wireFilters(f,prefix,fn){for(const k of filterFields){let el=$(prefix+k);if(el)el.onchange=()=>{f[k.toLowerCase()]=el.value;fn()}}}
 function archive(){
- main.innerHTML=`<div class="row between"><h1>Memories</h1>${button('＋ Add','new-event','primary')}</div><div class="card"><label for="archiveSearch" style="margin-top:0">Find a memory</label><input id="archiveSearch" placeholder="Team, year, ground, memory…" value="${esc(filter.q)}" type="search">${filters(filter,'ar')}<div class="row spaced"><button type="button" class="plain" id="showAllMemories">Show all</button>${button('Check for duplicates','duplicates','plain')}</div></div><div id="archiveList"><p id="archiveCount" class="muted" role="status" tabindex="-1"></p><div id="archiveCards"></div><button type="button" class="secondary full spaced paged-more" id="moreMemories" hidden>Load more memories</button></div>`;
+ const people=peopleFilterOptions();
+ if(filter.person&&!people.some(person=>person.id===filter.person))filter.person='';
+ main.innerHTML=`<div class="row between"><h1>Memories</h1>${button('＋ Add','new-event','primary')}</div><div class="card"><label for="archiveSearch" style="margin-top:0">Find a memory</label><input id="archiveSearch" placeholder="Team, year, ground, memory…" value="${esc(filter.q)}" type="search">${filters(filter,'ar',people)}<div class="row spaced"><button type="button" class="plain" id="showAllMemories">Show all</button>${button('Check for duplicates','duplicates','plain')}</div></div><div id="archiveList"><p id="archiveCount" class="muted" role="status" tabindex="-1"></p><div id="archiveCards"></div><button type="button" class="secondary full spaced paged-more" id="moreMemories" hidden>Load more memories</button></div>`;
  const search=$('archiveSearch'),count=$('archiveCount'),cards=$('archiveCards'),more=$('moreMemories');
  function update(){
   const filtered=Object.values(filter).some(Boolean);
@@ -520,7 +524,7 @@ function archive(){
  wireFilters(filter,'ar',update);
  $('showAllMemories').onclick=()=>{
   search.value=filter.q='';
-  for(const name of ['Year','Sport','Team','Status','Competition'])$('ar'+name).value=filter[name.toLowerCase()]='';
+  for(const name of filterFields)$('ar'+name).value=filter[name.toLowerCase()]='';
   update();
   count.focus({preventScroll:true});
   count.scrollIntoView({block:'start'});
@@ -890,12 +894,12 @@ function groundMemories(id){
  if(records.length)paginateList($('groundMemoryCards'),$('moreGroundMemories'),records,memoryCard,25);
 }
 function exportPage(){
- const people=collectionPeople().map(name=>({id:personKey(name),name}));
+ const people=peopleFilterOptions();
  if(exportFilter.person&&!people.some(person=>person.id===exportFilter.person)){
   exportFilter.person='';
   exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));
  }
- let es;const seasons=uniq(state.events.map(footballSeason).filter(Boolean)).sort().reverse();main.innerHTML=`<h1>Export your collection</h1><p class="sub">Create a memory book, download your photographs, or export a spreadsheet.</p><div class="card"><h2>Choose events</h2>${filters(exportFilter,'ex')}<label for="exPerson">Who you went with</label><select id="exPerson">${options(people,exportFilter.person,'All people')}</select><label for="exSeason">Football season</label><select id="exSeason" aria-describedby="exportSeasonHelp">${options(seasons.map(id=>({id,name:seasonLabel(id)})),exportFilter.season,'All seasons')}</select><small id="exportSeasonHelp">July to June. Select a season to show football events dated to at least the month.</small><div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}</div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><label class="check"><input type="checkbox" id="includePhotos" checked> Include programme and other photographs</label><button type="button" class="primary full spaced" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Photographs</h2><p class="muted spaced">Download the original photographs in folders for each selected event.</p>${button('Create photo ZIP','create-photo-zip','primary full spaced','id="createPhotoZip" disabled')}<p id="photoZipStatus" class="muted spaced" role="status"></p><div id="photoZipActions" class="row spaced" hidden></div></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Use the photo ZIP to download the original files.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
+ let es;const seasons=uniq(state.events.map(footballSeason).filter(Boolean)).sort().reverse();main.innerHTML=`<h1>Export your collection</h1><p class="sub">Create a memory book, download your photographs, or export a spreadsheet.</p><div class="card"><h2>Choose events</h2>${filters(exportFilter,'ex',people)}<label for="exSeason">Football season</label><select id="exSeason" aria-describedby="exportSeasonHelp">${options(seasons.map(id=>({id,name:seasonLabel(id)})),exportFilter.season,'All seasons')}</select><small id="exportSeasonHelp">July to June. Select a season to show football events dated to at least the month.</small><div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}</div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><label class="check"><input type="checkbox" id="includePhotos" checked> Include programme and other photographs</label><button type="button" class="primary full spaced" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Photographs</h2><p class="muted spaced">Download the original photographs in folders for each selected event.</p>${button('Create photo ZIP','create-photo-zip','primary full spaced','id="createPhotoZip" disabled')}<p id="photoZipStatus" class="muted spaced" role="status"></p><div id="photoZipActions" class="row spaced" hidden></div></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Use the photo ZIP to download the original files.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
  function update(){
   releasePhotoZip();
   es=sorted(state.events.filter(e=>matches(e,exportFilter)));
@@ -920,14 +924,13 @@ function exportPage(){
    count();
   };
  }
- const season=$('exSeason'),year=$('exYear'),sport=$('exSport'),person=$('exPerson');
+ const season=$('exSeason'),year=$('exYear'),sport=$('exSport');
  function selectMatching(){
   exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));
   update();
  }
  season.disabled=!!exportFilter.sport&&exportFilter.sport!=='Football';
  wireFilters(exportFilter,'ex',selectMatching);
- person.onchange=()=>{exportFilter.person=person.value;selectMatching()};
  year.onchange=()=>{
   exportFilter.year=year.value;
   if(year.value)season.value=exportFilter.season='';
