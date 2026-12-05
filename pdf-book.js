@@ -68,7 +68,7 @@ const IWTBookPDF=(()=>{
    for(let i=0;i<book.events.length;i++){
     if(cancelled())throw Error('PDF creation cancelled.');const e=book.events[i],compact=book.style==='catalogue';if(!compact&&open)await finish();await room(105);
     await block(`${String(i+1).padStart(3,'0')}  ·  ${e.sport||'Sport'}  ·  ${e.date||'Date unknown'}`,{size:10,bold:true,color:GOLD,gap:8});
-    await block(e.title,{size:compact?20:25,bold:true,serif:true,color:GREEN,gap:7});await block(e.teams,{bold:true,color:GREEN});await block(e.result,{size:compact?18:29,bold:true,serif:true,color:GREEN});await block(e.meta,{color:MUTED});if(e.days)await block('Days attended: '+e.days);if(e.companions)await block('With '+e.companions);
+    await block(e.title,{size:compact?20:25,bold:true,serif:true,color:GREEN,gap:7});await block(e.teams,{bold:true,color:GREEN});await block(e.result,{size:compact?18:29,bold:true,serif:true,color:GREEN});await block(e.meta,{color:MUTED});if(e.days)await block('Days attended: '+e.days);if(e.attendedAlone)await block('On my own');else if(e.companions)await block('With '+e.companions);
     for(const [k,v] of Object.entries(e.fields||{}))if(v)await block(k+': '+v);
     if(e.games?.length){await room(42);await block('More matches at this event',{bold:true,color:GREEN,size:14});for(const game of e.games)await block(game)}
     if(e.notes){await room(42);await block('My memories',{bold:true,color:GREEN,size:14,gap:4});await block(e.notes,{size:12,gap:10})}
