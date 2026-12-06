@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.19', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.20', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -899,7 +899,75 @@ function picker(kind,field,opts={}){let sport=opts.sport!==undefined?opts.sport:
 function draw(){let q=norm($('pickerSearch').value);let all=records.filter(r=>!q||norm([kind==='competitions'?competitionPickerName(r):r.name,r.league,r.city,r.aliases,r.category,kind==='competitions'?historicDivision(r)?.aliases:'',kind==='competitions'?competitionPickerTier(r):''].join(' ')).includes(q)).sort((a,b)=>(kind==='competitions'?(competitionTier(a)-competitionTier(b)):Number(preferred.includes(b.id))-Number(preferred.includes(a.id)))||a.name.localeCompare(b.name));$('pickerResults').innerHTML=all.slice(0,visible).map(r=>`<button class="pickitem" type="button" data-pick-id="${esc(r.id)}">${esc(kind==='competitions'?competitionPickerName(r):kind==='teams'?teamDisplayName(r):r.name)}${r.id===current||r.name===selectedCompetition?' ✓':''}${preferred.includes(r.id)?' ★':''}<small>${esc([r.league&&[r.tier&&`Tier ${r.tier}`,r.league,r.season].filter(Boolean).join(' · '),r.city,r.category,kind==='competitions'?competitionPickerTier(r):'',kind==='teams'&&!opts.division?divisions[teamDivision(r)]:'',r.provisional?'Provisional allocation':''].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class="muted" style="padding:12px">No matches. Add the missing reference.</p>';$('pickerCount').textContent=`${all.length} found${all.length>visible?(more?` · showing ${visible}`:' · type to narrow down'):''}`;if(more)more.hidden=visible>=all.length}
 if(more)more.onclick=()=>{visible+=batch;draw()};
 $('pickerSearch').oninput=()=>{visible=batch;draw();$('pickerResults').scrollTop=0};$('pickerResults').onclick=ev=>{let b=ev.target.closest('[data-pick-id]');if(b){callback(b.dataset.pickId)}};$('modalBody').querySelector('[data-act="picker-new"]').onclick=ev=>{ev.stopPropagation();referenceEditor(kind,null,sport,callback,$('pickerSearch').value,opts.division)};$('modalBody').querySelector('[data-act="picker-clear"]').onclick=ev=>{ev.stopPropagation();callback('')};draw()}
-function referenceEditor(kind,existing,sport,callback,defaultName='',division=''){let item=existing||{id:uid(),sport:sport||'Football',name:defaultName,city:'',lat:'',lon:'',aliases:''};modal(existing?'Edit reference':'Add reference',`<label for="refName">Name</label><input id="refName" value="${esc(item.name)}">${kind!=='grounds'?`<label for="refSport">Sport</label><select id="refSport">${selectableSports(item.sport).map(s=>`<option ${s.name===item.sport?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:`<label for="refCity">Town / city</label><input id="refCity" value="${esc(item.city)}"><div class="grid2"><div><label for="refLat">Latitude</label><input id="refLat" type="number" step="any" value="${esc(item.lat??'')}"></div><div><label for="refLon">Longitude</label><input id="refLon" type="number" step="any" value="${esc(item.lon??'')}"></div></div><p class="muted">Coordinates are optional. You can enter them later.</p>${button('Find location on map','map-ground-search','secondary full')}`}<label for="refAliases">Other names / nicknames</label><input id="refAliases" value="${esc(item.aliases||'')}">${kind==='teams'?`<label for="refLeague">League (optional)</label><input id="refLeague" value="${esc(item.league||'')}"><label for="refDivision">Team category</label><select id="refDivision">${Object.entries(divisions).map(([key,label])=>`<option value="${key}" ${(division||teamDivision(item))===key?'selected':''}>${label}</option>`).join('')}</select>`:''}<button id="refSave" class="primary full spaced">Save</button>`);$('refSave').onclick=async()=>{let n=$('refName').value.trim();if(!n){flash('Enter a name.');return}let next={...item,name:n,aliases:$('refAliases').value.trim()};if(kind!=='grounds')next.sport=$('refSport').value;else{next.city=$('refCity').value.trim();next.lat=$('refLat').value===''?null:Number($('refLat').value);next.lon=$('refLon').value===''?null:Number($('refLon').value);if((next.lat===null)!==(next.lon===null)||next.lat!==null&&(!Number.isFinite(next.lat)||Math.abs(next.lat)>90||!Number.isFinite(next.lon)||Math.abs(next.lon)>180)){flash('Enter valid latitude and longitude together.');return}next.approx=false}if(kind==='teams'){next.league=$('refLeague').value.trim();next.division=$('refDivision').value;}if(kind==='competitions'&&needsDivisionEra(next))return flash('Choose the division with the right seasons from the competition list.');let duplicate=list(kind).find(x=>x.id!==next.id&&(kind==='teams'?(!existing||!sameTeamReference(existing,next))&&sameTeamReference(x,next):norm(x.name)===norm(next.name)&&(kind==='grounds'?norm(x.city)===norm(next.city):x.sport===next.sport)));if(duplicate){if(confirm('This reference already exists. Use the existing one?'))callback(duplicate.id);return}if(kind==='teams'&&existing&&existing.sport!==next.sport||kind==='competitions'&&existing&&existing.sport!==next.sport){if(!confirm('Change the sport of this reference? Existing records will still point to it.'))return}const i=list(kind).findIndex(x=>x.id===next.id);if(i>=0)state[kind][i]=next;else state[kind].push(next);try{await persist();callback(next.id)}catch(e){fail(e)}};}
+function referenceEditor(kind,existing,sport,callback,defaultName='',division=''){let item=existing||{id:uid(),sport:sport||'Football',name:defaultName,city:'',lat:'',lon:'',aliases:''};modal(existing?'Edit reference':'Add reference',`<label for="refName">Name</label><input id="refName" value="${esc(item.name)}">${kind!=='grounds'?`<label for="refSport">Sport</label><select id="refSport">${selectableSports(item.sport).map(s=>`<option ${s.name===item.sport?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:groundLocationFields(item)}<label for="refAliases">Other names / nicknames</label><input id="refAliases" value="${esc(item.aliases||'')}">${kind==='teams'?`<label for="refLeague">League (optional)</label><input id="refLeague" value="${esc(item.league||'')}"><label for="refDivision">Team category</label><select id="refDivision">${Object.entries(divisions).map(([key,label])=>`<option value="${key}" ${(division||teamDivision(item))===key?'selected':''}>${label}</option>`).join('')}</select>`:''}<button id="refSave" class="primary full spaced">Save</button>`);if(kind==='grounds')wireGroundCoordinateLookup();$('refSave').onclick=async()=>{let n=$('refName').value.trim();if(!n){flash('Enter a name.');return}let next={...item,name:n,aliases:$('refAliases').value.trim()};if(kind!=='grounds')next.sport=$('refSport').value;else{next.city=$('refCity').value.trim();next.lat=$('refLat').value===''?null:Number($('refLat').value);next.lon=$('refLon').value===''?null:Number($('refLon').value);if((next.lat===null)!==(next.lon===null)||next.lat!==null&&(!Number.isFinite(next.lat)||Math.abs(next.lat)>90||!Number.isFinite(next.lon)||Math.abs(next.lon)>180)){flash('Enter valid latitude and longitude together.');return}next.approx=false}if(kind==='teams'){next.league=$('refLeague').value.trim();next.division=$('refDivision').value;}if(kind==='competitions'&&needsDivisionEra(next))return flash('Choose the division with the right seasons from the competition list.');let duplicate=list(kind).find(x=>x.id!==next.id&&(kind==='teams'?(!existing||!sameTeamReference(existing,next))&&sameTeamReference(x,next):norm(x.name)===norm(next.name)&&(kind==='grounds'?norm(x.city)===norm(next.city):x.sport===next.sport)));if(duplicate){if(confirm('This reference already exists. Use the existing one?'))callback(duplicate.id);return}if(kind==='teams'&&existing&&existing.sport!==next.sport||kind==='competitions'&&existing&&existing.sport!==next.sport){if(!confirm('Change the sport of this reference? Existing records will still point to it.'))return}const i=list(kind).findIndex(x=>x.id===next.id);if(i>=0)state[kind][i]=next;else state[kind].push(next);try{await persist();callback(next.id)}catch(e){fail(e)}};}
+function groundLocationFields(ground){
+ return `<label for="refCity">Town / city</label><input id="refCity" value="${esc(ground.city)}">
+  <div class="row spaced"><button type="button" class="secondary" id="findGroundCoordinates" aria-controls="groundCoordinateResults">Find coordinates</button>${button('Open map search','map-ground-search','plain')}</div>
+  <p id="groundCoordinateStatus" class="muted" role="status"></p>
+  <div id="groundCoordinateResults" class="pickerlist" hidden></div>
+  <p id="groundCoordinateCredit" class="muted" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a></p>
+  <div class="grid2"><div><label for="refLat">Latitude</label><input id="refLat" type="number" step="any" value="${esc(ground.lat??'')}"></div><div><label for="refLon">Longitude</label><input id="refLon" type="number" step="any" value="${esc(ground.lon??'')}"></div></div><small>Coordinates are optional.</small>`;
+}
+function groundCoordinateOptions(data){
+ const matches=[];
+ const seen=new Set();
+ for(const feature of data.features||[]){
+  const properties=feature.properties||{},coordinates=feature.geometry?.coordinates;
+  if(feature.geometry?.type!=='Point'||!Array.isArray(coordinates)||!properties.name||['place','boundary','highway','railway'].includes(properties.osm_key))continue;
+  const [lon,lat]=coordinates;
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)continue;
+  const point=`${lat},${lon}`;
+  if(seen.has(point))continue;
+  seen.add(point);
+  const address=uniq([properties.street,properties.district,properties.locality,properties.city,properties.state,properties.country].filter(Boolean)).join(', ');
+  matches.push({name:properties.name,address,lat,lon});
+ }
+ return matches;
+}
+function wireGroundCoordinateLookup(){
+ const name=$('refName'),town=$('refCity'),lookup=$('findGroundCoordinates'),results=$('groundCoordinateResults');
+ const status=$('groundCoordinateStatus'),credit=$('groundCoordinateCredit');
+ let request=null,choices=[];
+ function reset(){
+  request?.abort();request=null;choices=[];
+  results.hidden=true;results.replaceChildren();credit.hidden=true;
+  status.textContent='';lookup.disabled=!name.value.trim();
+ }
+ name.addEventListener('input',reset);town.addEventListener('input',reset);
+ lookup.onclick=async()=>{
+  if(lookup.disabled)return;
+  reset();
+  const current=request=new AbortController();
+  lookup.disabled=true;status.textContent='Finding grounds…';
+  const query=[name.value.trim(),town.value.trim()].filter(Boolean).join(', ');
+  const parameters=new URLSearchParams({q:query,limit:'5',lang:'en'});
+  const timeout=setTimeout(()=>current.abort(),12000);
+  try{
+   const response=await fetch(`https://photon.komoot.io/api/?${parameters}`,{signal:current.signal});
+   if(!response.ok)throw Error('Ground search failed');
+   const data=await response.json();
+   if(!lookup.isConnected||request!==current)return;
+   choices=groundCoordinateOptions(data);
+   status.textContent=choices.length?'Choose the matching ground.':'No matching grounds found. Try adding the town or use the map search.';
+   if(!choices.length)return;
+   results.innerHTML=choices.map((place,index)=>`<button type="button" class="pickitem" data-coordinate-option="${index}">${esc(place.name)}<small>${esc(place.address)}</small></button>`).join('');
+   results.hidden=false;credit.hidden=false;
+  }catch(error){
+   if(lookup.isConnected&&request===current)status.textContent='Could not find coordinates. Try again or use the map search.';
+  }finally{
+   clearTimeout(timeout);
+   if(request===current){request=null;lookup.disabled=false}
+  }
+ };
+ results.onclick=ev=>{
+  const item=ev.target.closest('[data-coordinate-option]');
+  if(!item)return;
+  const place=choices[Number(item.dataset.coordinateOption)];
+  $('refLat').value=place.lat;$('refLon').value=place.lon;
+  status.textContent=`Coordinates filled in for ${place.name}.`;
+ };
+ reset();
+}
 function addSport(forDraft=false){
  const event=forDraft?draft:null;
  const templates=activeSports();
