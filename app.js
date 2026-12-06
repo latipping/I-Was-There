@@ -660,7 +660,19 @@ async function addDraftPhotographs(event,input,category){
  if(prepared.messages.size)flash([...prepared.messages].join(' '));
 }
 const quickPhotoUploads=new Set();
-async function addMemoryPhotographs(id,input){
+function chooseQuickPhotographs(input,setCategory){
+ modal('Add a photo',`<label for="quickPhotoCategory">Type of photograph</label>
+ <select id="quickPhotoCategory">${cats.map(category=>`<option ${category==='Other memorabilia'?'selected':''}>${category}</option>`).join('')}</select>
+ <button type="button" id="chooseQuickPhotos" class="primary full spaced">Choose photos</button>`);
+ $('chooseQuickPhotos').onclick=()=>{
+  const category=$('quickPhotoCategory').value;
+  closeModal();
+  if(!input.isConnected)return;
+  setCategory(category);
+  input.click();
+ };
+}
+async function addMemoryPhotographs(id,input,category){
  if(page!=='detail'||detailId!==id||!input.isConnected||!input.files.length||quickPhotoUploads.has(id))return;
  const collection=state;
  const addButton=$('detailAddPhoto'),editButton=main.querySelector('[data-act="edit-event"]');
@@ -668,7 +680,7 @@ async function addMemoryPhotographs(id,input){
  addButton.disabled=true;editButton.disabled=true;
  $('detailPhotoStatus').textContent='Adding photos…';
  try{
-  const prepared=await preparePhotographs(input,'Other memorabilia');
+  const prepared=await preparePhotographs(input,category);
   const event=state===collection&&state.events.find(memory=>memory.id===id);
   if(!event)return;
   const additions=newPhotographs(event.photos||[],prepared);
@@ -1026,8 +1038,9 @@ function addSport(forDraft=false){
 }
 let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if(!e){nav('archive',{force:true});return}const heading=memoryHeading(e),competition=competitionDetails(e),addingPhoto=quickPhotoUploads.has(e.id);main.innerHTML=`${button('‹ All memories','archive','plain')}<div class="card detail-summary"><div class="row between"><span class="eyebrow">${esc(e.sport)} · ${esc(displayDate(e.date))}</span><span class="badge ${future(e)?'planned':''}">${esc(statuses[e.status]||e.status)}</span></div><h1 class="detailtitle spaced">${esc(heading.title)}</h1>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([matchCategory(e),competition.name,competition.stage,groundName(e.venue)].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p class="muted">Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<div class="spaced"><small>${esc(k)}</small><div>${esc(v)}</div></div>`).join('')}<div class="row spaced">${button('Edit memory','edit-event','primary',`data-id="${esc(e.id)}" ${addingPhoto?'disabled':''}`)}${future(e)?button('I was there!','mark-attended','secondary',`data-id="${esc(e.id)}"`):''}${future(e)&&e.date?.length===10?button('Add to calendar','calendar-event','secondary',`data-id="${esc(e.id)}"`):''}</div></div>${eventGames(e).length?`<section class="card"><h2>More matches at this event</h2><ul class="links">${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport,e.date))}</span></li>`).join('')}</ul></section>`:''}<section class="card"><h2>My memories</h2>${companionNote(e)?`<small>${esc(companionNote(e))}</small>`:''}<p style="white-space:pre-wrap" class="spaced">${esc(e.notes||'No recollections added yet.')}</p></section><section class="card">${attachmentHeading('Programme & photographs','Add a photo',`id="detailAddPhoto" ${addingPhoto?'disabled':''}`)}<input id="detailPhotosInput" type="file" accept="image/*" multiple hidden><p id="detailPhotoStatus" class="muted" role="status">${addingPhoto?'Adding photos…':''}</p>${e.photos?.length?e.photos.map(p=>`<figure style="margin:14px 0">${imageTag(p,'detailphoto')||'<p class="muted">This image format is not previewable on this browser; the original is retained.</p>'}<figcaption class="muted">${esc(p.category)}${p.caption?' · '+esc(p.caption):''}</figcaption>${button('Save original','download-photo','plain',`data-id="${esc(p.id)}"`)}</figure>`).join(''):'<p class="muted spaced">No photographs added yet.</p>'}</section>${savedLinksSection(e,'videos')}${savedLinksSection(e,'sources')}<div class="row">${button('Delete memory','delete-event','danger',`data-id="${esc(e.id)}"`)}</div>`
  const input=$('detailPhotosInput');
- $('detailAddPhoto').onclick=()=>input.click();
- input.onchange=()=>addMemoryPhotographs(e.id,input);
+ $('detailAddPhoto').onclick=()=>chooseQuickPhotographs(input,category=>{
+  input.onchange=()=>addMemoryPhotographs(e.id,input,category);
+ });
  wireSavedLinks(e,'videos');
  wireSavedLinks(e,'sources');
 }
@@ -1972,9 +1985,16 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'photo-new':
   nav('add');
   if(page==='add'){
-   $('photoCategory').value=act==='scan-new'?'Programme':'Other memorabilia';
-   if(act==='photo-new')$('photoCategory').scrollIntoView({block:'center'});
-   $('photosInput').click();
+   const input=$('photosInput'),category=$('photoCategory');
+   if(act==='scan-new'){
+    category.value='Programme';
+    input.click();
+   }else{
+    chooseQuickPhotographs(input,type=>{
+     category.value=type;
+     category.scrollIntoView({block:'center'});
+    });
+   }
   }
   break;
  case 'plan-new':nav('add',{status:'planned'});break;
