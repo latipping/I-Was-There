@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.18', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.19', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -769,8 +769,33 @@ function mergeEvents(old,inc){let out=structuredCloneSafe(old),conflicts=[];
   else out.fields[key]+=' / '+value;
  }
  out.notes=[out.notes,inc.notes!==out.notes?inc.notes:'',conflicts.length?'Alternative details from merged record:\n'+conflicts.join('\n'):''].filter(Boolean).join('\n\n');out.attendanceDates=uniq([...eventDates(out),...eventDates(inc)]).sort();out.attendanceDayNumbers=uniq([...eventDayNumbers(out),...eventDayNumbers(inc)]).sort((a,b)=>a-b);if(!out.division&&inc.division)out.division=inc.division;if(eventGames(out).length||eventGames(inc).length)out.games=[...new Map([...eventGames(inc),...eventGames(out)].map(game=>[game.id,game])).values()];out.participants=uniq([...(out.participants||[]),...(inc.participants||[])]);out.photos=[...(out.photos||[])];for(const p of inc.photos||[])if(!out.photos.some(q=>q.id===p.id||(p.hash&&p.hash===q.hash)))out.photos.push(p);for(const k of ['videos','sources']){out[k]=[...(out[k]||[])];for(const v of inc[k]||[])if(!out[k].some(q=>q.url===v.url))out[k].push(v)}return out}
-function modal(title,html){$('modalTitle').textContent=title;$('modalBody').onclick=null;$('modalBody').innerHTML=html;$('overlay').hidden=false;$('overlay').scrollTop=0;document.querySelector('.sheet').scrollTop=0;document.body.style.overflow='hidden'}
-function closeModal(){$('overlay').hidden=true;document.body.style.overflow='';$('modalBody').innerHTML=''}
+function updateReferencePickerViewport(){
+ const overlay=$('overlay'),viewport=window.visualViewport;
+ if(!viewport||overlay.hidden||!overlay.classList.contains('reference-picker'))return;
+ // Mobile Safari can move and shrink the visible viewport while the layout viewport stays put.
+ const {offsetTop,offsetLeft,width,height}=viewport;
+ overlay.style.setProperty('--picker-top',`${Math.max(0,offsetTop)}px`);
+ overlay.style.setProperty('--picker-left',`${Math.max(0,offsetLeft)}px`);
+ overlay.style.setProperty('--picker-width',`${width}px`);
+ overlay.style.setProperty('--picker-height',`${height}px`);
+}
+window.visualViewport?.addEventListener('resize',updateReferencePickerViewport);
+window.visualViewport?.addEventListener('scroll',updateReferencePickerViewport);
+function modal(title,html,{referencePicker=false}={}){
+ const overlay=$('overlay'),body=$('modalBody');
+ $('modalTitle').textContent=title;
+ body.onclick=null;body.innerHTML=html;
+ overlay.classList.toggle('reference-picker',referencePicker);
+ overlay.hidden=false;
+ if(referencePicker)updateReferencePickerViewport();
+ overlay.scrollTop=0;overlay.querySelector('.sheet').scrollTop=0;body.scrollTop=0;
+ document.body.style.overflow='hidden';
+}
+function closeModal(){
+ const overlay=$('overlay');
+ overlay.hidden=true;overlay.classList.remove('reference-picker');
+ document.body.style.overflow='';$('modalBody').innerHTML='';
+}
 function companionButton(event){
  const names=eventCompanions(event);
  return button(esc(names.join(', ')||'Choose or add people'),'choose-companions',`refpick ${names.length?'':'emptyref'}`,'id="eCompanions" aria-haspopup="dialog"');
@@ -870,7 +895,7 @@ function competitionPickerTier(record){
 function competitionPickerName(record){
  return record.sport==='Football'&&norm(record.name)==='premier league'?'English Premier League':record.name;
 }
-function picker(kind,field,opts={}){let sport=opts.sport!==undefined?opts.sport:(draft?.sport||''),current=opts.current??draft?.[field]??'',callback=opts.callback||((id)=>{draft[field]=id;dirty=true;closeModal();edit()});let records=list(kind).filter(x=>(kind==='grounds'||!sport||x.sport===sport)&&(kind!=='teams'||!opts.division||teamDivision(x)===opts.division));if(kind==='competitions'&&field==='competition')records=records.filter(x=>!needsDivisionEra(x)&&(x.id===current||competitionDetails({competition:x.id}).id===x.id));let title=kind==='teams'?'team / competitor':kind==='grounds'?'ground':'competition';modal('Select '+title,`<input id="pickerSearch" type="search" placeholder="Search by name${kind==='teams'?', league or nickname':''}…" aria-label="Search ${title}"><div class="row spaced">${button('＋ Add new '+title,'picker-new','primary')}${button('Clear selection','picker-clear','plain')}</div><div id="pickerResults" class="pickerlist"></div><small id="pickerCount"></small>${kind==='grounds'?'<button type="button" class="secondary full spaced" id="morePickerGrounds" hidden>Load more grounds</button>':''}`);const preferred=kind==='grounds'?state.links.filter(l=>l.teamId===draft?.home||l.teamId===draft?.away).map(l=>l.groundId):state.favourites;const selectedCompetition=kind==='competitions'?competitionDetails({competition:current,date:opts.date??draft?.date}).name:'';const more=$('morePickerGrounds'),batch=more?25:100;let visible=batch;
+function picker(kind,field,opts={}){let sport=opts.sport!==undefined?opts.sport:(draft?.sport||''),current=opts.current??draft?.[field]??'',callback=opts.callback||((id)=>{draft[field]=id;dirty=true;closeModal();edit()});let records=list(kind).filter(x=>(kind==='grounds'||!sport||x.sport===sport)&&(kind!=='teams'||!opts.division||teamDivision(x)===opts.division));if(kind==='competitions'&&field==='competition')records=records.filter(x=>!needsDivisionEra(x)&&(x.id===current||competitionDetails({competition:x.id}).id===x.id));let title=kind==='teams'?'team / competitor':kind==='grounds'?'ground':'competition';modal('Select '+title,`<input id="pickerSearch" type="search" placeholder="Search by name${kind==='teams'?', league or nickname':''}…" aria-label="Search ${title}"><div id="pickerResults" class="pickerlist"></div><small id="pickerCount"></small><div class="row spaced">${button('＋ Add new '+title,'picker-new','primary')}${button('Clear selection','picker-clear','plain')}</div>${kind==='grounds'?'<button type="button" class="secondary full spaced" id="morePickerGrounds" hidden>Load more grounds</button>':''}`,{referencePicker:true});const preferred=kind==='grounds'?state.links.filter(l=>l.teamId===draft?.home||l.teamId===draft?.away).map(l=>l.groundId):state.favourites;const selectedCompetition=kind==='competitions'?competitionDetails({competition:current,date:opts.date??draft?.date}).name:'';const more=$('morePickerGrounds'),batch=more?25:100;let visible=batch;
 function draw(){let q=norm($('pickerSearch').value);let all=records.filter(r=>!q||norm([kind==='competitions'?competitionPickerName(r):r.name,r.league,r.city,r.aliases,r.category,kind==='competitions'?historicDivision(r)?.aliases:'',kind==='competitions'?competitionPickerTier(r):''].join(' ')).includes(q)).sort((a,b)=>(kind==='competitions'?(competitionTier(a)-competitionTier(b)):Number(preferred.includes(b.id))-Number(preferred.includes(a.id)))||a.name.localeCompare(b.name));$('pickerResults').innerHTML=all.slice(0,visible).map(r=>`<button class="pickitem" type="button" data-pick-id="${esc(r.id)}">${esc(kind==='competitions'?competitionPickerName(r):kind==='teams'?teamDisplayName(r):r.name)}${r.id===current||r.name===selectedCompetition?' ✓':''}${preferred.includes(r.id)?' ★':''}<small>${esc([r.league&&[r.tier&&`Tier ${r.tier}`,r.league,r.season].filter(Boolean).join(' · '),r.city,r.category,kind==='competitions'?competitionPickerTier(r):'',kind==='teams'&&!opts.division?divisions[teamDivision(r)]:'',r.provisional?'Provisional allocation':''].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class="muted" style="padding:12px">No matches. Add the missing reference.</p>';$('pickerCount').textContent=`${all.length} found${all.length>visible?(more?` · showing ${visible}`:' · type to narrow down'):''}`;if(more)more.hidden=visible>=all.length}
 if(more)more.onclick=()=>{visible+=batch;draw()};
 $('pickerSearch').oninput=()=>{visible=batch;draw();$('pickerResults').scrollTop=0};$('pickerResults').onclick=ev=>{let b=ev.target.closest('[data-pick-id]');if(b){callback(b.dataset.pickId)}};$('modalBody').querySelector('[data-act="picker-new"]').onclick=ev=>{ev.stopPropagation();referenceEditor(kind,null,sport,callback,$('pickerSearch').value,opts.division)};$('modalBody').querySelector('[data-act="picker-clear"]').onclick=ev=>{ev.stopPropagation();callback('')};draw()}
