@@ -276,7 +276,7 @@ function parseDateEntry(value){
 function dateEntry(d){if(!dateValid(d))return d||'';if(d?.length===10)return d.split('-').reverse().join('/');if(d?.length===7)return d.split('-').reverse().join('/');return d||''}
 const eventTitle=e=>e.title||[teamName(e.home),teamName(e.away)].filter(Boolean).join(' v ')||`${e.sport||'Sporting'} memory`;
 const divisions={men:'Men’s',women:'Women’s'};
-const squads={first:'First team',youth:'Youth',reserves:'Reserves'};
+const squads={first:'Senior',youth:'Youth',reserves:'Reserves'};
 const eventGames=e=>Array.isArray(e.games)?e.games:[];
 function unqualifiedTeamName(name){
  const text=String(name??'').trim();
@@ -2129,7 +2129,7 @@ async function footballArchiveLookup(match=draft){
  return runResearch('football-archive',async (e,signal)=>{
   const {date}=e;
   const home=ref('teams',e.home),away=ref('teams',e.away);
-  if(!leagueArchiveApplies(e))throw Error('The league archive covers men’s first-team football. Try web research for this match.');
+  if(!leagueArchiveApplies(e))throw Error('The league archive covers senior men’s football. Try web research for this match.');
   if((!home&&!away)||!date||!dateValid(date))throw Error('Choose a team and enter a valid match date, month or year.');
   const indexFile=await fetch('./data/english-league-index.json',{signal});
   if(!indexFile.ok)throw Error('The league archive index could not be loaded.');
