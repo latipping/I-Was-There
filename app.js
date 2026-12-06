@@ -390,9 +390,9 @@ function renderEventGames(){
     return `<div><label for="${field}${side}">${label}</label>${button(esc(teamName(game[side])||'Choose team / competitor'),'game-pick','secondary full',`id="${field}${side}" data-id="${id}" data-kind="teams" data-field="${side}"`)}</div>`;
    }).join('')}</div>
    <label for="${field}title">Match title (optional)</label><input id="${field}title" data-game-field="title" value="${esc(game.title)}" placeholder="e.g. Women’s singles semi-final">
-   ${matchResearchControls(match,game.id)}
    <label for="${field}competition">Competition</label>${button(esc(competition.name||'Choose or add competition'),'game-pick','refpick',`id="${field}competition" data-id="${id}" data-kind="competitions" data-field="competition"`)}
    <label for="${field}stage">Stage (optional)</label><input id="${field}stage" data-game-field="stage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final">
+   ${matchResearchControls(match,game.id)}
    ${scoreFields(match,prefix)}
    ${extraMatchFields(match,prefix)}
    ${button('Remove match','game-remove','plain spaced',`data-id="${id}"`)}
@@ -589,9 +589,9 @@ function scoreFields(e,prefix='e'){
  if(!paired)return `<label for="${esc(prefix)}Result">Result</label><input id="${esc(prefix)}Result" value="${esc(e.result)}" placeholder="e.g. winner or finishing time">`;
  const result=String(e.result??'');
  const scores=cricket
-  ? result.match(/^(\d[^–]*|)\s+–\s+(\d[^–]*|)$/)?.slice(1)
+  ? result.match(/^(\d.*?)?\s+[–—-]\s+(\d.*?)?$/)?.slice(1)
   : numericScores(result,teamName(e.home),teamName(e.away),matchDivision(e));
- const [home='',away='']=scores?.map(score=>score.trim())||[];
+ const [home='',away='']=scores?.map(score=>score?.trim())||[];
  const unit=cricket?'innings':scoreUnit(e.sport);
  const placeholder=cricket?'e.g. 245/8 & 190':'e.g. 2';
  const keyboard=cricket?'text':'numeric';
@@ -623,7 +623,7 @@ function wireExtraMatchFields(e,container){
 }
 function edit(){const e=draft,competition=competitionDetails(e);
  if(competition.id!==e.competition){e.competition=competition.id;e.stage=competition.stage}
- const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${squadSelect(e,'eSquad')}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open">${matchResearchControls(e)}<div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition,competition.name)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${scoreFields(e)}<div id="extraFields">${extraMatchFields(e,'extra')}</div>${tracksAttendanceDays(e.sport)?`<label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3" aria-describedby="eDaysHelp"><small id="eDaysHelp">Separate day numbers or full dates with commas or &amp;. For example, 2, 3 or 01/07/2026 &amp; 03/07/2026.</small>`:''}</section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><div id="eCompanionPicker" ${e.attendedAlone===true?'hidden':''}><label for="eCompanions">Who were you with?</label>${companionButton(e)}</div><label class="check"><input id="eAlone" type="checkbox" ${e.attendedAlone===true?'checked':''}> I went on my own</label><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card">${attachmentHeading('Photographs & memorabilia','Add a photo','id="choosePhotos"')}<p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div><div id="programmeActions"></div><div id="programmeResearch" class="spaced"></div></section><section class="card">${attachmentHeading('Video links','Add a video link','data-act="video-add"')}<p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}</div><div id="videoList"></div></section><section class="card">${attachmentHeading('Links','Add a link','data-act="source-add"')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
+ const isNew=!state.events.some(x=>x.id===e.id),teamSport=usesTeamFields(e.sport);main.innerHTML=`<div class="row between"><h1>${isNew?'Add an event':'Edit memory'}</h1>${button('Cancel','cancel-edit','plain')}</div><form id="eventForm"><section class="card"><h2>Match or event</h2><div class="grid2"><div><label for="eSport">Sport</label><select id="eSport">${selectableSports(e.sport).map(s=>`<option ${s.name===e.sport?'selected':''}>${esc(s.name)}</option>`).join('')}<option value="__new__">＋ Add sport</option></select></div><div><label for="eStatus">Record type</label><select id="eStatus">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select></div></div><label for="eDate">Date (or approximate year)</label><div class="searchrow"><input id="eDate" type="text" inputmode="text" autocomplete="off" autocorrect="off" placeholder="DD/MM/YYYY" value="${esc(dateEntry(e.date))}">${button('Today','set-today','secondary')}</div><small>Use DD/MM/YYYY (e.g. 26/05/1982), MM/YYYY or just the year. You can also type eight digits without separators.</small>${divisionSwitch(e)}${squadSelect(e,'eSquad')}${teamSport?`<div class="grid2"><div><label>Home / first team</label>${refButton('teams','home','Choose team',e.home)}</div><div><label>Away / other team</label>${refButton('teams','away','Choose opponent',e.away)}</div></div>`:`<label>Teams / competitors (optional)</label><div class="grid2">${refButton('teams','home','Choose competitor',e.home)}${refButton('teams','away','Choose competitor',e.away)}</div>`}<label for="eTitle">Event title ${teamSport?'(optional)':''}</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. FA Cup Final or The Open"><div id="dupHint"></div><label>Competition</label>${refButton('competitions','competition','Choose or add competition',e.competition,competition.name)}<label for="eStage">Stage (optional)</label><input id="eStage" value="${esc(competition.stage)}" placeholder="e.g. Matchday 3 or Semi-final"><label>Ground / venue</label>${refButton('grounds','venue','Choose or add ground',e.venue)}<div id="venueSuggestions" class="pills spaced"></div>${matchResearchControls(e)}${scoreFields(e)}<div id="extraFields">${extraMatchFields(e,'extra')}</div>${tracksAttendanceDays(e.sport)?`<label for="eDays">Days attended (optional)</label><input id="eDays" value="${esc(attendanceInput.get(e)??attendedDays(e).join(', '))}" placeholder="2 &amp; 3" aria-describedby="eDaysHelp"><small id="eDaysHelp">Separate day numbers or full dates with commas or &amp;. For example, 2, 3 or 01/07/2026 &amp; 03/07/2026.</small>`:''}</section><section class="card"><h2>More matches at this event</h2><div id="eventGames"></div>${button('＋ Add match','game-add','secondary spaced')}</section><section class="card"><h2>My memories</h2><div id="eCompanionPicker" ${e.attendedAlone===true?'hidden':''}><label for="eCompanions">Who were you with?</label>${companionButton(e)}</div><label class="check"><input id="eAlone" type="checkbox" ${e.attendedAlone===true?'checked':''}> I went on my own</label><label for="eNotes">What do you remember?</label><textarea id="eNotes" placeholder="Tell the story of the day…">${esc(e.notes)}</textarea><small>Use your iPhone keyboard’s microphone to dictate if you prefer.</small></section><section class="card">${attachmentHeading('Photographs & memorabilia','Add a photo','id="choosePhotos"')}<p class="muted">Photograph the programme, ticket or anything from the day. Originals are kept.</p><label for="photoCategory">Type of photograph</label><select id="photoCategory">${cats.map(c=>`<option>${c}</option>`).join('')}</select><input id="photosInput" type="file" accept="image/*" multiple hidden><div id="photosGallery"></div><div id="programmeActions"></div><div id="programmeResearch" class="spaced"></div></section><section class="card">${attachmentHeading('Video links','Add a video link','data-act="video-add"')}<p class="muted">Find archive footage, then keep links to the correct videos.</p><div class="row spaced">${button('Find YouTube videos','youtube-search','primary')}</div><div id="videoList"></div></section><section class="card">${attachmentHeading('Links','Add a link','data-act="source-add"')}<div id="sourceList"></div></section><div class="formfooter">${button('Save my memory','save-event','primary full')}</div></form>`;
  const vals={eDate:'date',eTitle:'title',eStage:'stage',eNotes:'notes'};for(const [id,key] of Object.entries(vals))$(id).oninput=()=>{e[key]=key==='date'?parseDateEntry($(id).value):$(id).value;dirty=true;if(key==='date'){if(e.competition)$('pick-competition').textContent=competitionDetails(e).name;for(const game of eventGames(e))if(game.competition&&!game.date)$(`game-${game.id}-competition`).textContent=competitionDetails(game,e.date).name;}if(key==='date'||key==='title'){suggestGrounds();dupHint()}};
  $('eAlone').onchange=ev=>{
   e.attendedAlone=ev.target.checked;
@@ -1709,7 +1709,32 @@ function availableResearchSources(event,match,sources){
  return sources.filter(source=>!attached.has(source.url)).slice(0,remaining);
 }
 function parseGemini(data){let c=data.candidates?.[0],raw=(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('\n').trim();if(!raw)throw Error('Gemini did not return a suggestion.');raw=raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let i=raw.indexOf('{'),j=raw.lastIndexOf('}');if(i<0||j<i)throw Error('Gemini did not return structured match details. Try entering the information manually.');let out=JSON.parse(raw.slice(i,j+1));const chunks=c.groundingMetadata?.groundingChunks||[];let sources=chunks.map(x=>x.web).filter(x=>x&&safeUrl(x.uri)).map(x=>({title:x.title||x.uri,url:safeUrl(x.uri)}));return {matches:Array.isArray(out.matches)?out.matches.slice(0,12):[],sources,grounded:sources.length>0}}
-const matchPrompt='Return ONLY a JSON object {"matches":[{"sport":"Football","date":"YYYY-MM-DD or YYYY or empty","home":"","away":"","title":"","competition":"","stage":"","ground":"","town":"","result":"","goalscorers":"","attendance":"","notes":""}]}. If several fixtures fit, give up to 8 candidates. Only fill facts you can establish, leave unknowns empty; do not invent a score, date, attendance or venue. Do not claim this person attended the match. Give the competition name alone, such as UEFA Champions League, and put matchday, round, or stage in stage, such as Matchday 3. For a simple numeric score, put only the home score and away score in result (for example 2-1, with no team names). Leave the title blank if it would only repeat the team names or score. If there are no plausible matches, return {"matches":[]}. For a photographed programme, extract printed facts only; a printed fixture date is not proof of a match being played.';
+function matchPrompt(event){
+ const format=scoreFormat(event.sport);
+ const scoring=format==='innings'
+  ?'Put the first and second sides’ innings in homeScore and awayScore. Use runs/wickets, preserve overs and declarations if known, and separate innings for the same side with &. For example, "245/8 & 190". Use result for a draw, abandonment or other outcome when innings scores are unavailable.'
+  :format==='numeric'
+   ?`Put the final ${scoreUnit(event.sport)} for each side in homeScore and awayScore as separate numbers without team names. Use result for outcomes that cannot be expressed with those scores.`
+   :'Put the winner, time, finishing result or other relevant outcome in result.';
+ const fields=Object.fromEntries(sportFields(event.sport).map(field=>[field,'']));
+ return 'Return only JSON in this format: '+JSON.stringify({matches:[{
+  sport:event.sport,date:'YYYY-MM-DD or YYYY or empty',home:'',away:'',title:'',competition:'',stage:'',ground:'',town:'',
+  homeScore:'',awayScore:'',result:'',fields,notes:''
+ }]})+' Match scores to the order of home and away. '+scoring+
+  ' Fill the sport-specific fields using the exact keys shown. Only fill facts you can establish and leave unknown values empty.'+
+  ' Give the competition name alone and put the round, stage or matchday in stage. Leave title blank if it would only repeat the teams or score.'+
+  ' Do not infer attendance by the user. Return up to five plausible matches, most likely first, or {"matches":[]} if none fit.'+
+  ' For a programme photo, extract printed facts only. A fixture printed in a programme is not proof the match was played.';
+}
+function fixtureSearchPrompt(event){
+ const ground=ref('grounds',event.venue);
+ if(!event.home&&!event.away&&!event.title?.trim()&&!(event.date&&dateValid(event.date)&&ground?.name)){
+  throw Error('Choose at least a team, enter an event title, or enter a date and choose a ground.');
+ }
+ return 'Find matches using these details: '+matchQuery(event)+(ground?.city?` (ground town or city: ${ground.city})`:'')+'.'+
+  ' If only the date and ground are given, search for fixtures in the selected sport played there on that date. Consider a multi-day event that was in progress on that date and return its start date if known.'+
+  ' For an approximate date, look within that month or year. If several events fit, offer a shortlist.';
+}
 function leagueArchiveApplies(match){
  return matchDivision(match)==='men'&&matchSquad(match)==='first';
 }
@@ -1721,6 +1746,7 @@ function matchResearchControls(match,gameId=''){
  const football=match.sport==='Football',gemini=canUseGemini(),chatGPT=canUseChatGPT();
  const providers=[gemini?'Gemini sends match details to Google.':'',chatGPT?'ChatGPT sends match details to OpenAI and uses web search.':''].filter(Boolean);
  return `<details class="spaced"><summary>Find match details</summary>
+ ${gemini||chatGPT?'<small>Search by team, event title, or date and ground.</small>':''}
  <div class="row spaced">${gemini?button('Search Gemini','gemini-match','primary',scope):''}${chatGPT?button('Search ChatGPT','openai-match',gemini?'secondary':'primary',scope):''}
  ${football?`<span data-men-league-search ${leagueArchiveApplies(match)?'':'hidden'}>${button('Search league archive','football-archive','secondary',scope)}</span>`:''}
  ${button('Research on web','web-match','secondary',scope)}</div>
@@ -1729,7 +1755,7 @@ function matchResearchControls(match,gameId=''){
  <div id="${gameId?`game-${esc(gameId)}-research`:'matchResearch'}" class="spaced" data-match-research></div></details>`;
 }
 function researchMatchInput(match){
- return match===draft?match:{...match,sport:match.sport||draft.sport,date:match.date||draft.date,venue:draft.venue};
+ return {...match,sport:match.sport||draft.sport,date:match.date||draft.date,venue:draft.venue};
 }
 let researchJob=null;
 function renderResearch(){
@@ -1790,11 +1816,9 @@ function geminiLookup(scan=false,match=draft){
  const image=scan?programmePhoto(match,'gemini'):null;
  if(scan&&!image)return;
  return runResearch(scan?'scan-programme':'gemini-match',async (e,signal)=>{
-  const parts=[{text:matchPrompt+'\n'+(scan?'Identify the sporting event printed on this programme.':'Find the exact fixture for: '+matchQuery(e)+'. If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference+(config.grounding?venueLocationPrompt(e):''))}];
+  const parts=[{text:matchPrompt(e)+'\n'+(scan?'Identify the sporting event printed on this programme.':fixtureSearchPrompt(e)+' If search grounding is unavailable, be explicit about uncertainty in notes. '+sourcePreference+(config.grounding?venueLocationPrompt(e):''))}];
   if(image){
    parts.push({inlineData:{mimeType:image.type,data:image.photo.data.slice(image.offset)}});
-  }else if(!e.home&&!e.away&&!(e.title||'').trim()){
-   throw Error('Choose at least a team or enter an event title.');
   }
   const parsed=parseGemini(await googleGemini(parts,signal));
   return {items:parsed.matches,sources:parsed.sources,locationSources:!scan&&config.grounding?parsed.sources:[],label:scan?'Gemini · programme suggestions':parsed.grounded?'Gemini · grounded search references supplied':'Gemini · unverified suggestions'};
@@ -1805,13 +1829,12 @@ function openaiLookup(match=draft,scan=false){
  const image=scan?programmePhoto(match,'openai'):null;
  if(scan&&!image)return;
  return runResearch(scan?'openai-scan-programme':'openai-match',async (e,signal)=>{
-  if(!scan&&!e.home&&!e.away&&!(e.title||'').trim())throw Error('Choose at least a team or enter an event title.');
   const key=openaiKey.trim(),model=config.openaiModel;
-  const instructions=scan?matchPrompt:matchPrompt+' '+sourcePreference+venueLocationPrompt(e)+' Return at most five matches, most likely first.';
+  const instructions=matchPrompt(e)+(scan?'':' '+sourcePreference+venueLocationPrompt(e));
   const input=image?[{role:'user',content:[
    {type:'input_text',text:'Identify the sporting event from the printed details in this programme photo.'},
    {type:'input_image',image_url:`data:${image.type};base64,${image.photo.data.slice(image.offset)}`,detail:'auto'}
-  ]}]:'Find the exact fixture for: '+matchQuery(e);
+  ]}]:fixtureSearchPrompt(e);
   const response=await fetch('https://api.openai.com/v1/responses',{
    method:'POST',cache:'no-store',signal,
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
@@ -1870,6 +1893,30 @@ function openaiLookup(match=draft,scan=false){
   };
  },match,image?.photo);
 }
+function researchedText(value){
+ return typeof value==='string'?value.trim():Number.isFinite(value)?String(value):'';
+}
+function researchedScorePair(candidate,format){
+ if(format==='text')return '';
+ const pair=[candidate.homeScore,candidate.awayScore].map(researchedText);
+ const validScore=format==='innings'?/^\d/:/^\d+$/;
+ return pair.some(Boolean)&&pair.every(score=>!score||validScore.test(score))?pair.join(format==='innings'?' – ':'–'):'';
+}
+function researchedResult(candidate,sport,home,away,division){
+ const result=researchedText(candidate.result),format=scoreFormat(sport);
+ const pair=researchedScorePair(candidate,format);
+ if(pair)return pair;
+ const scores=format==='numeric'?numericScores(result,home,away,division):null;
+ return scores?.every(Boolean)?scores.join('–'):result;
+}
+function researchedFields(candidate,sport){
+ const values=new Map(Object.entries(candidate.fields||{}).map(([key,value])=>[norm(key),researchedText(value)]));
+ const fields={Goalscorers:researchedText(candidate.goalscorers),'Attendance figure':researchedText(candidate.attendance)};
+ return Object.fromEntries([
+  ...Object.entries(fields),
+  ...sportFields(sport).map(field=>[field,values.get(norm(field))])
+ ].filter(([,value])=>value));
+}
 function showCandidates(job,{items,sources,label,locationSources=[]}){
  const ranked=rankedResearchSources(sources);
  const choices=items.length?availableResearchSources(job.event,job.match,ranked):[];
@@ -1879,7 +1926,11 @@ function showCandidates(job,{items,sources,label,locationSources=[]}){
  job.sources=choices;
  job.selectedSources=new Set(choices.map((_,index)=>index));
  const references=links.length?`<h3>Search references</h3>${choices.length?'<p class="muted">Choose which links to keep with this memory.</p>':''}<ul class="links">${links.map((source,index)=>`<li class="row">${choices.length?`<input type="checkbox" data-research-source="${index}" aria-label="Keep ${esc(source.title)}">`:''}<a class="grow" href="${esc(source.url)}" target="_blank" rel="noopener">${esc(source.title)}</a></li>`).join('')}</ul>`:'';
- job.html=`<h3 role="status">${esc(label)}</h3>${references}${items.length?`<p class="muted">Check the ${job.photo?'programme photo':'source'} before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>`<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,m.result,m.competition,m.stage,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}`;
+ job.html=`<h3 role="status">${esc(label)}</h3>${references}${items.length?`<p class="muted">Check the ${job.photo?'programme photo':'source'} before updating. The suggested match details will replace the corresponding details in your draft, including the date.</p>${items.map((m,i)=>{
+  const sport=m.sport||job.input.sport;
+  const result=researchedScorePair(m,scoreFormat(sport))||m.result;
+  return `<div class="card"><h3>${esc(m.title||[m.home,m.away].filter(Boolean).join(' v ')||'Possible event')}</h3><p>${esc([m.date,result,m.competition,m.stage,m.ground].filter(Boolean).join(' · '))}</p>${m.notes?`<p class="muted">${esc(m.notes)}</p>`:''}<button type="button" class="primary full spaced" data-candidate="${i}">Update match details</button></div>`;
+ }).join('')}`:'<p class="muted">No candidate matches found. You can enter the details yourself.</p>'}`;
 }
 function isTeamOnlyTitle(title,home,away,division){
  const words=norm(title),first=norm(division==='women'?unqualifiedTeamName(home):home),second=norm(division==='women'?unqualifiedTeamName(away):away);
@@ -1913,19 +1964,14 @@ function applyCandidate(match,sources,locationSources=[],e=draft){
   if(value)e[field]=ensureReference('teams',e.sport,value,{division});
  }
  setEventCompetition(e,text('competition'),text('stage'));
- const home=teamName(e.home),away=teamName(e.away),title=text('title'),result=text('result');
- if(result){
-  const scores=usesNumericScores(e.sport)?numericScores(result,home,away,division):null;
-  e.result=scores?.every(Boolean)?scores.join('–'):result;
- }
+ const home=teamName(e.home),away=teamName(e.away),title=text('title');
+ const result=researchedResult(match,e.sport,home,away,division);
+ if(result)e.result=result;
  if(title&&!isTeamOnlyTitle(title,home,away,division)&&!namedNumericScore(title,home,away,division))e.title=title;
  else if(oldTitleRepeatsTeams||isTeamOnlyTitle(e.title,home,away,division)||namedNumericScore(e.title,home,away,division))e.title='';
  const ground=text('ground');
  const addsLocation=!additional&&ground&&applySuggestedGround(e,match,ground,text('town'),locationSources);
- for(const [key,field] of [['goalscorers','Goalscorers'],['attendance','Attendance figure']]){
-  const value=text(key);
-  if(value)(e.fields??={})[field]=value;
- }
+ Object.assign(e.fields??={},researchedFields(match,e.sport));
  for(const source of availableResearchSources(draft,e,sources)){
   draft.sources.push({id:uid(),title:source.title,url:source.url,...(additional?{gameId:e.id}:{})});
  }
