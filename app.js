@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.24', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.25', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -1716,12 +1716,15 @@ function matchPrompt(event){
   :format==='numeric'
    ?`Put the final ${scoreUnit(event.sport)} for each side in homeScore and awayScore as separate numbers without team names. Use result for outcomes that cannot be expressed with those scores.`
    :'Put the winner, time, finishing result or other relevant outcome in result.';
- const fields=Object.fromEntries(sportFields(event.sport).map(field=>[field,'']));
+ const fieldNames=sportFields(event.sport);
+ const fields=Object.fromEntries(fieldNames.map(field=>[field,'']));
  return 'Return only JSON in this format: '+JSON.stringify({matches:[{
   sport:event.sport,date:'YYYY-MM-DD or YYYY or empty',home:'',away:'',title:'',competition:'',stage:'',ground:'',town:'',
   homeScore:'',awayScore:'',result:'',fields,notes:''
  }]})+' Match scores to the order of home and away. '+scoring+
-  ' Fill the sport-specific fields using the exact keys shown. Only fill facts you can establish and leave unknown values empty.'+
+  ' Use match reports or scorecards to look for the sport-specific fields as well as the final score. Fill those fields as concise text using the exact keys shown.'+
+  (fieldNames.includes('Tries / scorers')?' Under "Tries / scorers", list the try scorers for each team with counts or minutes if reported. Include only tries in that field.':'')+
+  ' Only fill facts you can establish and leave unknown values empty.'+
   ' Give the competition name alone and put the round, stage or matchday in stage. Leave title blank if it would only repeat the teams or score.'+
   ' Do not infer attendance by the user. Return up to five plausible matches, most likely first, or {"matches":[]} if none fit.'+
   ' For a programme photo, extract printed facts only. A fixture printed in a programme is not proof the match was played.';
@@ -1909,13 +1912,42 @@ function researchedResult(candidate,sport,home,away,division){
  const scores=format==='numeric'?numericScores(result,home,away,division):null;
  return scores?.every(Boolean)?scores.join('–'):result;
 }
+const researchFieldAliases=new Map([
+ ['Tries / scorers',['Try scorers','Tries','Tries scored']],
+ ['Attendance figure',['Attendance','Crowd']],
+ ['Format',['Match format']],
+ ['Innings / overs',['Innings and overs','Overs']],
+ ['Player of the match',['Player of match','Man of the match','Woman of the match']],
+ ['Days of play',['Days played']],
+ ['Winner / strokes',['Winner and strokes']],
+ ['Times / distances',['Times and distances']],
+ ['Times / placings',['Times and placings']]
+]);
+const researchFieldKey=key=>norm(key).replace(/ /g,'');
+const unknownResearchFields=new Set(['unknown','not available','not reported','not found','not provided','unavailable','n a','na']);
+function researchFieldText(value,candidate,depth=0){
+ const text=researchedText(value);
+ if(text)return unknownResearchFields.has(norm(text))?'':text;
+ if(!value||typeof value!=='object'||depth>=3)return '';
+ const format=item=>researchFieldText(item,candidate,depth+1);
+ if(Array.isArray(value))return value.map(format).filter(Boolean).join(', ');
+ const sides=new Map([['home',researchedText(candidate.home)],['away',researchedText(candidate.away)]]);
+ return Object.entries(value).map(([key,item])=>{
+  const detail=format(item);
+  return detail?`${sides.get(key)||key}: ${detail}`:'';
+ }).filter(Boolean).join('; ');
+}
 function researchedFields(candidate,sport){
- const values=new Map(Object.entries(candidate.fields||{}).map(([key,value])=>[norm(key),researchedText(value)]));
- const fields={Goalscorers:researchedText(candidate.goalscorers),'Attendance figure':researchedText(candidate.attendance)};
- return Object.fromEntries([
-  ...Object.entries(fields),
-  ...sportFields(sport).map(field=>[field,values.get(norm(field))])
- ].filter(([,value])=>value));
+ const index=record=>new Map(Object.entries(record).map(([key,value])=>[researchFieldKey(key),value]));
+ const nested=index(candidate.fields||{}),topLevel=index(candidate);
+ // Recognise the form labels and common scorecard names, including flat responses from older lookups.
+ const fields=uniq([...sportFields(sport),'Goalscorers','Attendance figure']);
+ return Object.fromEntries(fields.map(field=>{
+  const keys=[field,...(researchFieldAliases.get(field)||[])].map(researchFieldKey);
+  const supplied=[nested,topLevel].flatMap(values=>keys.map(key=>values.get(key)));
+  const value=supplied.map(item=>researchFieldText(item,candidate)).find(Boolean);
+  return [field,value];
+ }).filter(([,value])=>value));
 }
 function showCandidates(job,{items,sources,label,locationSources=[]}){
  const ranked=rankedResearchSources(sources);
