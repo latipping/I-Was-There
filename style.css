@@ -39,6 +39,8 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 .match-category-controls .pill,.squad-select{min-height:38px}
 .match-category-controls .pill{padding-inline:8px}
 .squad-select{width:auto;max-width:100%;padding:4px;border-radius:99px;color:var(--green)}
+.score-pair>div{display:grid;grid-template-rows:1fr auto;min-width:0}
+.score-pair label{overflow-wrap:anywhere}
 @media(max-width:350px){.brandname{font-size:23px}.crest{width:35px;height:35px}.mast{gap:7px}.brand{gap:7px}}
 @media print{:root,body{background:white}body.bookpreview #bookPrint{padding:0}}
 
