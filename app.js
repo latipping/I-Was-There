@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.22', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.23', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -934,8 +934,9 @@ function groundCoordinateOptions(data){
   const point=`${lat},${lon}`;
   if(seen.has(point))continue;
   seen.add(point);
-  const address=uniq([properties.street,properties.district,properties.locality,properties.city,properties.state,properties.country].filter(Boolean)).join(', ');
-  matches.push({name:properties.name,address,lat,lon});
+  const city=[properties.city,properties.town,properties.village].find(value=>typeof value==='string'&&value.trim())?.trim()||'';
+  const address=uniq([properties.street,properties.district,properties.locality,city,properties.state,properties.country].filter(Boolean)).join(', ');
+  matches.push({name:properties.name,address,city,lat,lon});
  }
  return matches;
 }
@@ -978,8 +979,9 @@ function wireGroundCoordinateLookup(){
   const item=ev.target.closest('[data-coordinate-option]');
   if(!item)return;
   const place=choices[Number(item.dataset.coordinateOption)];
+  if(place.city)town.value=place.city;
   $('refLat').value=place.lat;$('refLon').value=place.lon;
-  status.textContent=`Coordinates filled in for ${place.name}.`;
+  status.textContent=`${place.city?'Town / city and coordinates':'Coordinates'} filled in for ${place.name}.`;
  };
  reset();
 }
