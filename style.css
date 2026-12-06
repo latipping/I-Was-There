@@ -10,6 +10,16 @@ main{padding-left:calc(16px + env(safe-area-inset-left, 0px));padding-right:calc
 nav{padding-left:max(4px,calc((100vw - 720px)/2),env(safe-area-inset-left, 0px));padding-right:max(4px,calc((100vw - 720px)/2),env(safe-area-inset-right, 0px))}
 #overlay{padding-top:calc(10px + env(safe-area-inset-top, 0px));padding-left:calc(10px + env(safe-area-inset-left, 0px));padding-right:calc(10px + env(safe-area-inset-right, 0px))}
 .sheet{max-height:calc(100vh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
+#overlay.reference-picker{top:var(--picker-top,0px);left:var(--picker-left,0px);right:auto;bottom:auto;width:var(--picker-width,100%);height:var(--picker-height,100%)}
+#overlay.reference-picker .sheet{display:flex;flex-direction:column;max-height:100%;overflow:hidden;margin-bottom:0}
+#overlay.reference-picker .sheethead{flex:none}
+#overlay.reference-picker #modalBody{display:flex;flex-direction:column;min-height:0;overflow:auto;overscroll-behavior:contain}
+#overlay.reference-picker #modalBody>:not(.pickerlist){flex-shrink:0}
+#overlay.reference-picker .pickerlist{min-height:54px;overscroll-behavior:contain}
+@media(max-width:640px),(pointer:coarse){
+ #overlay.reference-picker{align-items:flex-start}
+ #overlay.reference-picker .sheet{border-radius:20px}
+}
 body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px));padding-left:calc(15px + env(safe-area-inset-left, 0px));padding-right:calc(15px + env(safe-area-inset-right, 0px));padding-bottom:calc(15px + env(safe-area-inset-bottom, 0px))}
 .booktoolbar{top:env(safe-area-inset-top, 0px);display:grid;gap:8px}
 .booktoolbar .row[hidden],#photoZipActions[hidden]{display:none}
