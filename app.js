@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.27', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.28', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -360,7 +360,7 @@ function matchCategoryControls(match,gameId=''){
  const squadId=gameId?`game-${gameId}-squad`:'eSquad';
  return `<div class="pills spaced match-category-controls" role="group" aria-label="Team category">
   ${Object.entries(divisions).map(([key,label])=>`<button type="button" class="pill ${division===key?'active':''}" data-act="match-division" data-id="${esc(gameId)}" data-division="${key}" aria-pressed="${division===key}">${label}</button>`).join('')}
-  <select id="${esc(squadId)}" class="squad-select" aria-label="Squad">${Object.entries(squads).map(([key,label])=>`<option value="${key}" ${squad===key?'selected':''}>${label}</option>`).join('')}</select>
+  <span class="squad-picker"><select id="${esc(squadId)}" class="pill squad-select" aria-label="Squad">${Object.entries(squads).map(([key,label])=>`<option value="${key}" ${squad===key?'selected':''}>${label}</option>`).join('')}</select></span>
  </div>`;
 }
 function wireSquad(match,id){
