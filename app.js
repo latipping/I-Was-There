@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.28', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.29', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -601,18 +601,18 @@ function scoreFields(e,prefix='e'){
  const keyboard=cricket?'text':'numeric';
  return `<div class="grid2 score-pair"><div><label for="${esc(prefix)}HomeScore">${esc(teamName(e.home)||(usesTeamFields(e.sport)?'Home / first team':'First competitor'))} · ${unit}</label><input id="${esc(prefix)}HomeScore" inputmode="${keyboard}" value="${esc(home)}" placeholder="${placeholder}"></div><div><label for="${esc(prefix)}AwayScore">${esc(teamName(e.away)||(usesTeamFields(e.sport)?'Away / other team':'Other competitor'))} · ${unit}</label><input id="${esc(prefix)}AwayScore" inputmode="${keyboard}" value="${esc(away)}" placeholder="${placeholder}"></div></div>${cricket?'<small>Enter runs/wickets for each innings. Use &amp; between innings, and add overs or declarations if known.</small>':''}<label for="${esc(prefix)}Result">Other result (instead of scores)</label><input id="${esc(prefix)}Result" value="${esc(scores?'':e.result)}" placeholder="e.g. ${cricket?'draw or match abandoned':'2–2, won on penalties'}">`;
 }
-function wireScoreFields(e,prefix='e',sport=e.sport){
+function wireScoreFields(e,prefix='e',sport=e.sport,onChange=()=>{dirty=true}){
  const homeScore=$(prefix+'HomeScore'),awayScore=$(prefix+'AwayScore'),otherResult=$(prefix+'Result');
  if(!otherResult)return;
  otherResult.oninput=()=>{
   if(homeScore){homeScore.value='';awayScore.value=''}
-  e.result=otherResult.value;dirty=true;
+  e.result=otherResult.value;onChange();
  };
  if(homeScore)homeScore.oninput=awayScore.oninput=()=>{
   const home=homeScore.value.trim(),away=awayScore.value.trim();
   otherResult.value='';
   e.result=home||away?home+(scoreFormat(sport)==='innings'?' – ':'–')+away:'';
-  dirty=true;
+  onChange();
  };
 }
 function extraMatchFields(e,prefix,planning){
@@ -1087,6 +1087,45 @@ let detailId='';function detail(){let e=state.events.find(x=>x.id===detailId);if
  });
  if(!planning)wireSavedLinks(e,'videos');
  wireSavedLinks(e,'sources');
+}
+function promptAttendedScore(event){
+ const entry={...event};
+ modal('Add the score',`<form id="quickScoreForm">${scoreFields(entry,'quickScore')}
+  <div class="row spaced"><button type="submit" class="primary" id="saveQuickScore" disabled>Save score</button>
+  <button type="button" class="secondary" id="skipQuickScore">Skip for now</button></div></form>`,{referenceDialog:'form'});
+ const form=$('quickScoreForm'),save=$('saveQuickScore');
+ wireScoreFields(entry,'quickScore',event.sport,()=>{
+  save.disabled=!entry.result.trim()||entry.result===event.result;
+ });
+ $('skipQuickScore').onclick=closeModal;
+ form.onsubmit=async ev=>{
+  ev.preventDefault();
+  if(save.disabled||page!=='detail'||detailId!==event.id||!state.events.includes(event))return;
+  save.disabled=true;
+  const previous={result:event.result,updatedAt:event.updatedAt};
+  event.result=entry.result;event.updatedAt=new Date().toISOString();
+  const operation=persist(),queued=saveQueue;
+  try{await operation}catch{
+   if(saveQueue===queued)Object.assign(event,previous);
+   save.disabled=false;return;
+  }
+  if(form.isConnected)closeModal();
+  if(page==='detail'&&detailId===event.id)detail();
+ };
+ $('closeModal').focus({preventScroll:true});
+}
+async function markAttended(event,control){
+ if(!event||!future(event)||control.disabled)return;
+ const previous=event.status;
+ control.disabled=true;event.status='attended';
+ const operation=persist(),queued=saveQueue;
+ try{await operation}catch{
+  if(saveQueue===queued)event.status=previous;
+  control.disabled=false;return;
+ }
+ if(page!=='detail'||detailId!==event.id||!state.events.includes(event))return;
+ detail();
+ if($('overlay').hidden)promptAttendedScore(event);
 }
 function savedLinksSection(event,key){
  const video=key==='videos',links=event[key]||[],label=video?'video links':'links';
@@ -2274,7 +2313,7 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'save-separate':closeModal();await saveEvent(true);break;
  case 'merge-draft':{if(!e||!draft)break;if(!confirm('Combine these records? Existing conflicting values will be kept; alternative details will be preserved in the notes.'))break;let merged=mergeEvents(e,validatedEvent(draft));if(state.events.some(x=>x.id===draft.id&&x.id!==e.id))state.events=state.events.filter(x=>x.id!==draft.id);await commitEvent(merged);break}
  case 'edit-event':nav('add',{draft:structuredCloneSafe(e),force:true});break;
- case 'mark-attended':e.status='attended';await persist();detail();flash('Added to your attended memories.');break;
+ case 'mark-attended':await markAttended(e,b);break;
  case 'calendar-event':calendar(e);break;
  case 'delete-event':if(confirm('Delete this memory and its attached photographs from this device? Older backup copies may still contain it.')){state.events=state.events.filter(x=>x.id!==id);await persist();nav('archive',{force:true});flash('Memory deleted.')}break;
  case 'download-photo':{let p=state.events.find(x=>x.id===detailId)?.photos.find(p=>p.id===id);if(p){let r=await fetch(p.data);download(await r.blob(),p.name||'photograph.jpg')}break}
