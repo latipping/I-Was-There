@@ -198,7 +198,8 @@ function cleanMergeField(key,value){
  return number!==null&&parts.every(part=>wholeNumber(part)===number)
   ?number.replace(/\B(?=(\d{3})+(?!\d))/g,','):value;
 }
-const displayEventFields=e=>Object.entries(e.fields||{}).filter(([key,value])=>key!=='Research status'&&value).map(([key,value])=>[key,cleanMergeField(key,value)]);
+const isMatchAwardField=field=>/^(?:(?:player|man|woman)of(?:the)?(?:match|game)|(?:match|game)?mvp|mostvaluableplayer)$/.test(norm(field).replace(/ /g,''));
+const displayEventFields=e=>Object.entries(e.fields||{}).filter(([key,value])=>key!=='Research status'&&!isMatchAwardField(key)&&value).map(([key,value])=>[key,cleanMergeField(key,value)]);
 const sportsInDisplayOrder=()=>[...state.sports].sort((a,b)=>Number(norm(a.name)==='other')-Number(norm(b.name)==='other'));
 const activeSports=()=>sportsInDisplayOrder().filter(sport=>!sport.removed);
 const selectableSports=current=>sportsInDisplayOrder().filter(sport=>!sport.removed||sport.name===current);
@@ -258,7 +259,8 @@ function competitionFilters(current){
  }
  return [...choices.values()].sort((a,b)=>(a.tier||Infinity)-(b.tier||Infinity)||a.name.localeCompare(b.name));
 }
-const sportFields=s=>(state.sports.find(x=>x.name===s)?.fields||['Details']).filter(field=>norm(field)!=='half time score');
+const sportFields=s=>(state.sports.find(x=>x.name===s)?.fields||['Details']).filter(field=>norm(field)!=='half time score'&&!isMatchAwardField(field));
+const parseSportFields=text=>uniq(text.split('\n').map(field=>field.trim()).filter(field=>field&&!isMatchAwardField(field)));
 const displayDate=d=>{if(!d)return 'Date unknown';if(/^\d{4}$/.test(d))return d+' · approximate';if(/^\d{4}-\d{2}$/.test(d)){const a=new Date(d+'-01T12:00:00');return a.toLocaleDateString('en-GB',{month:'long',year:'numeric'})+' · approximate'}if(/^\d{4}-\d{2}-\d{2}$/.test(d)){return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}return d};
 const dateValid=d=>!d||(/^\d{4}$/.test(d)&&+d>=1800&&+d<=2200)||(/^\d{4}-\d{2}$/.test(d)&&+d.slice(0,4)>=1800&&+d.slice(0,4)<=2200&&+d.slice(5,7)>=1&&+d.slice(5,7)<=12)||(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d&&+d.slice(0,4)>=1800&&+d.slice(0,4)<=2200);
 
@@ -1043,7 +1045,7 @@ function addSport(forDraft=false){
   if(!name)return flash('Enter a sport name.');
   const existing=state.sports.find(s=>norm(s.name)===norm(name));
   if(existing)return flash(existing.removed?'This sport was removed. Restore it in Settings → Reference library → Sports.':'This sport already exists.');
-  const fields=uniq(fieldsInput.value.split('\n').map(field=>field.trim()).filter(Boolean));
+  const fields=parseSportFields(fieldsInput.value);
   const sport={id:uid(),name,fields,footballStyle:teamsInput.checked,scoreFormat:formatInput.value,scoreUnit:scoreUnit(templateName())};
   if(tracksAttendanceDays(templateName()))sport.multiDayAttendance=true;
   save.disabled=true;
@@ -1558,7 +1560,7 @@ async function setSportRemoved(id,removed,control){
  manageSports();
  flash(removed?'Sport removed from the picker. Saved memories are kept.':'Sport restored to the picker.');
 }
-function editSport(id){let s=ref('sports',id);modal('Edit sport fields',`<h3>${esc(s.name)}</h3><p class="muted">Existing values in event records are retained.</p><label for="editSportFields">One field per line</label><textarea id="editSportFields">${esc(s.fields.join('\n'))}</textarea><button class="primary full spaced" id="saveSportFields">Save fields</button>`,{referenceDialog:'form'});$('saveSportFields').onclick=async()=>{s.fields=uniq($('editSportFields').value.split('\n').map(x=>x.trim()).filter(Boolean));await persist();settings();manageSports()}}
+function editSport(id){let s=ref('sports',id);modal('Edit sport fields',`<h3>${esc(s.name)}</h3><p class="muted">Existing values in event records are retained.</p><label for="editSportFields">One field per line</label><textarea id="editSportFields">${esc(s.fields.filter(field=>!isMatchAwardField(field)).join('\n'))}</textarea><button class="primary full spaced" id="saveSportFields">Save fields</button>`,{referenceDialog:'form'});$('saveSportFields').onclick=async()=>{s.fields=parseSportFields($('editSportFields').value);await persist();settings();manageSports()}}
 function favouriteAdd(){modal('Choose sport',`<div class="stack">${activeSports().map(s=>`<button class="pickitem" data-act="fav-sport" data-id="${esc(s.name)}">${esc(s.name)}</button>`).join('')}</div>`)}
 function manageLinks(){modal('Team–ground history',`<p class="muted">Keep each home-ground relationship with its own historical period. Year ranges are approximate and inclusive.</p><input id="linkSearch" placeholder="Search by club or ground" type="search"><div id="linkList" class="pickerlist"></div><div class="spaced">${button('＋ Add relationship','link-new','primary full')}</div>`,{referenceDialog:'list'});function draw(){let q=norm($('linkSearch').value);$('linkList').innerHTML=state.links.filter(l=>norm(teamName(l.teamId)+' '+groundName(l.groundId)).includes(q)).map(l=>`<button class="pickitem" data-act="link-edit" data-id="${esc(l.id)}">${esc(teamName(l.teamId))} → ${esc(groundName(l.groundId))}<small>${esc(l.from||'Unknown start')} – ${esc(l.to||'Present / unknown')}</small></button>`).join('')}$('linkSearch').oninput=draw;draw()}
 function editLink(id){let l=state.links.find(x=>x.id===id)||{id:uid(),teamId:'',groundId:'',from:'',to:''};let x=structuredCloneSafe(l);function draw(){modal('Edit team–ground relationship',`<label>Team</label><button id="chooseLinkTeam" class="refpick">${esc(teamName(x.teamId)||'Select team')}</button><label>Ground</label><button id="chooseLinkGround" class="refpick">${esc(groundName(x.groundId)||'Select ground')}</button><div class="grid2"><div><label for="linkFrom">From year</label><input id="linkFrom" value="${esc(x.from)}" inputmode="numeric"></div><div><label for="linkTo">To year</label><input id="linkTo" value="${esc(x.to)}" inputmode="numeric"></div></div><button id="saveLink" class="primary full spaced">Save relationship</button>`,{referenceDialog:'form'});$('linkFrom').oninput=()=>x.from=$('linkFrom').value;$('linkTo').oninput=()=>x.to=$('linkTo').value;$('chooseLinkTeam').onclick=()=>picker('teams','linkTeam',{sport:'',current:x.teamId,callback:id=>{x.teamId=id;draw()}});$('chooseLinkGround').onclick=()=>picker('grounds','linkGround',{current:x.groundId,callback:id=>{x.groundId=id;draw()}});$('saveLink').onclick=async()=>{if(!x.teamId||!x.groundId||[x.from,x.to].some(v=>v&&!/^\d{4}$/.test(v))||(x.from&&x.to&&+x.from>+x.to))return flash('Choose team and ground and enter valid years.');let i=state.links.findIndex(l=>l.id===x.id);if(i>=0)state.links[i]=x;else state.links.push(x);await persist();settings();manageLinks()}}draw()}
@@ -2018,7 +2020,6 @@ const researchFieldAliases=new Map([
  ['Attendance figure',['Attendance','Crowd']],
  ['Format',['Match format']],
  ['Innings / overs',['Innings and overs','Overs']],
- ['Player of the match',['Player of match','Man of the match','Woman of the match']],
  ['Days of play',['Days played']],
  ['Winner / strokes',['Winner and strokes']],
  ['Times / distances',['Times and distances']],
