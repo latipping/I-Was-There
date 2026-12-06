@@ -36,9 +36,17 @@ body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px
 .booktoolbar .muted{font-size:13px}
 .booktoolbar a{min-height:46px}
 .match-category-controls{align-items:center;gap:6px}
-.match-category-controls .pill,.squad-select{min-height:38px}
-.match-category-controls .pill{padding-inline:8px}
-.squad-select{width:auto;max-width:100%;padding:4px;border-radius:99px;color:var(--green)}
+.match-category-controls .pill{min-height:38px;padding-inline:8px}
+.squad-picker{position:relative;max-width:100%;color:var(--green)}
+.match-category-controls .squad-select{
+  display:block;-webkit-appearance:none;appearance:none;width:auto;max-width:100%;
+  padding-inline-end:25px;font-weight:650;cursor:pointer
+}
+.squad-picker::after{
+  content:"";position:absolute;inset-inline-end:10px;top:50%;width:7px;height:7px;
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);
+  pointer-events:none
+}
 .score-pair>div{display:grid;grid-template-rows:1fr auto;min-width:0}
 .score-pair label{overflow-wrap:anywhere}
 @media(max-width:350px){.brandname{font-size:23px}.crest{width:35px;height:35px}.mast{gap:7px}.brand{gap:7px}}
