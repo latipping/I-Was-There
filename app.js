@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.23', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.24', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -1157,27 +1157,25 @@ function exportPage(){
   exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));
  }
  let es,shown=0;const seasons=uniq(state.events.map(footballSeason).filter(Boolean)).sort().reverse();main.innerHTML=`<h1>Export your collection</h1><p class="sub">Create a memory book, download your photographs, or export a spreadsheet.</p><div class="card"><h2>Choose events</h2>${filters(exportFilter,'ex',people)}<label for="exSeason">Football season</label><select id="exSeason" aria-describedby="exportSeasonHelp">${options(seasons.map(id=>({id,name:seasonLabel(id)})),exportFilter.season,'All seasons')}</select><small id="exportSeasonHelp">July to June. Select a season to show football events dated to at least the month.</small>
- <label class="check"><input type="checkbox" id="bookPhotosOnly" aria-describedby="bookPhotoCount" ${bookPhotosOnly?'checked':''}> Exclude memories without photos from the PDF</label>
- <p id="bookPhotoCount" class="muted" role="status" hidden></p><div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}</div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><button type="button" class="primary full spaced" id="previewMemoryBook" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Photographs</h2><p class="muted spaced">Download the original photographs in folders for each selected event.</p>${button('Create photo ZIP','create-photo-zip','primary full spaced','id="createPhotoZip" disabled')}<p id="photoZipStatus" class="muted spaced" role="status"></p><div id="photoZipActions" class="row spaced" hidden></div></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Use the photo ZIP to download the original files.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
+ <div class="row spaced">${button('Select all shown','export-all','plain')}${button('Clear selection','export-none','plain')}<button type="button" class="plain" id="deselectWithoutPhotos">Deselect memories without photos</button></div><div id="exportList"></div></div><div class="card"><h2>Create a memory book</h2><label for="bookTitle">Book title</label><input id="bookTitle" value="${esc(bookTitle)}"><label for="bookStyle">Layout</label><select id="bookStyle"><option value="memoir" ${bookStyle==='memoir'?'selected':''}>Memory book · one event per section</option><option value="catalogue" ${bookStyle==='catalogue'?'selected':''}>Programme catalogue · compact layout</option></select><button type="button" class="primary full spaced" id="previewMemoryBook" data-act="preview-book">Preview memory book</button><p class="muted spaced">Preview your selection, then create an actual A4 PDF to save or share. No print dialogue or cloud service required. Not a printer-specific hardback template.</p></div><div class="card"><h2>Photographs</h2><p class="muted spaced">Download the original photographs in folders for each selected event.</p>${button('Create photo ZIP','create-photo-zip','primary full spaced','id="createPhotoZip" disabled')}<p id="photoZipStatus" class="muted spaced" role="status"></p><div id="photoZipActions" class="row spaced" hidden></div></div><div class="card"><h2>Spreadsheet</h2><p class="muted spaced">All selected event details, notes, video links, photo names and sport-specific fields. Use the photo ZIP to download the original files.</p><div class="grid2 spaced">${button('Excel (.xlsx)','xlsx','primary')}${button('CSV','csv','secondary')}</div></div><div class="card"><h2>Complete archive</h2><p class="muted">Back up every record and original photograph, independently of the app.</p>${button('Backup & restore','settings','secondary full spaced')}</div>`;
  function count(){
-  let selected=0,photos=0,bookTotal=0;
+  let selected=0,photos=0;
   for(const event of es)if(exportSelection.has(event.id)){
-   const attached=event.photos?.length||0;
-   selected++;photos+=attached;
-   if(includeEventInBook(event))bookTotal++;
+   selected++;photos+=event.photos?.length||0;
   }
   $('exportCount').textContent=`${showNumber(selected)} of ${showNumber(es.length)} selected${shown<es.length?` · ${showNumber(shown)} shown`:''}`;
   $('createPhotoZip').disabled=!photos||Boolean(photoZip&&!photoZip.url);
   if(!photoZip)$('photoZipStatus').textContent=`${showNumber(photos)} photograph${photos===1?'':'s'} selected.`;
-  $('exportList').classList.toggle('book-photos-only',bookPhotosOnly);
-  $('previewMemoryBook').disabled=!bookTotal;
-  const bookCount=$('bookPhotoCount');
-  bookCount.hidden=!bookPhotosOnly;
-  bookCount.textContent=!bookPhotosOnly?'':bookTotal
-   ?`The PDF will include ${showNumber(bookTotal)} of ${showNumber(selected)} selected ${selected===1?'memory':'memories'}.`
-   :'Select at least one memory with a photo to preview this book.';
+  $('previewMemoryBook').disabled=!selected;
  }
- $('bookPhotosOnly').onchange=event=>{bookPhotosOnly=event.target.checked;count()};
+ $('deselectWithoutPhotos').onclick=()=>{
+  for(const event of es)if(!event.photos?.length)exportSelection.delete(event.id);
+  for(const input of $('exportCards').querySelectorAll('input[data-export-id]')){
+   input.checked=exportSelection.has(input.dataset.exportId);
+  }
+  releasePhotoZip();
+  count();
+ };
  function update(){
   releasePhotoZip();
   es=sorted(state.events.filter(e=>matches(e,exportFilter)));
@@ -1185,7 +1183,7 @@ function exportPage(){
   list.innerHTML='<p class="muted" id="exportCount" role="status"></p><div style="max-height:340px;overflow:auto"><div id="exportCards"></div><button type="button" class="secondary full spaced paged-more" id="moreExportEvents" hidden>Load more events</button></div>';
   shown=0;
   const cards=$('exportCards');
-  paginateList(cards,$('moreExportEvents'),es,e=>`<label class="check" style="border-bottom:1px solid var(--line);padding:6px 0"><input type="checkbox" data-export-id="${esc(e.id)}" ${exportSelection.has(e.id)?'checked':''}><span>${esc(eventTitle(e))}<br><small>${esc(displayDate(e.date))} · ${esc(e.sport)}</small>${e.photos?.length?'':'<small class="book-photo-exclusion">Skipped in the PDF</small>'}</span></label>`,50,value=>{shown=value;count()});
+  paginateList(cards,$('moreExportEvents'),es,e=>`<label class="check" style="border-bottom:1px solid var(--line);padding:6px 0"><input type="checkbox" data-export-id="${esc(e.id)}" ${exportSelection.has(e.id)?'checked':''}><span>${esc(eventTitle(e))}<br><small>${esc(displayDate(e.date))} · ${esc(e.sport)}</small></span></label>`,50,value=>{shown=value;count()});
   if(!es.length)cards.innerHTML='<p class="muted">No records match your filters.</p>';
   list.onchange=ev=>{
    const id=ev.target.dataset.exportId;
@@ -1219,11 +1217,9 @@ function exportPage(){
   selectMatching();
  };$('bookTitle').oninput=()=>bookTitle=$('bookTitle').value;$('bookStyle').onchange=()=>bookStyle=$('bookStyle').value;update()}
 function exportEvents(){let es=state.events.filter(e=>matches(e,exportFilter)&&exportSelection.has(e.id)).sort((a,b)=>(a.date||'').localeCompare(b.date||''));if(!es.length)throw Error('Select at least one event to export.');return es}
-let bookPhotosOnly=false,bookRequest=null,bookFile=null,bookUrl=null,bookGeneration=0;
-function includeEventInBook(event){return !bookPhotosOnly||Boolean(event.photos?.length)}
+let bookRequest=null,bookFile=null,bookUrl=null,bookGeneration=0;
 function previewBook(){
- const es=exportEvents().filter(includeEventInBook);
- if(!es.length)throw Error('Select at least one memory with a photo to preview this book.');
+ const es=exportEvents();
  releaseBook();
  const title=bookTitle.trim()||'My Sporting Life',dates=es.map(e=>e.date?.slice(0,4)).filter(Boolean),range=exportFilter.season?seasonLabel(exportFilter.season):dates.length?`${dates[0]}${dates[0]===dates[dates.length-1]?'':' – '+dates[dates.length-1]}`:'';const entries=es.map(e=>({e,heading:memoryHeading(e),competition:competitionDetails(e)}));let pages=entries.map(({e,heading,competition},i)=>`<article class="bookpage" ${bookStyle==='catalogue'?'style="break-after:auto;padding:7mm 0;border-bottom:1px solid #dedbd0"':''}><div class="eyebrow">${String(i+1).padStart(3,'0')} · ${esc(e.sport)} · ${esc(displayDate(e.date))}</div><h2>${esc(heading.title)}</h2>${heading.teams?`<p>${esc(heading.teams)}</p>`:''}${heading.result?`<div class="bigscore">${esc(heading.result)}</div>`:''}<p class="muted">${esc([groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '))}</p>${attendedDays(e).length?`<p>Days attended: ${esc(attendedDays(e).join(', '))}</p>`:''}${companionNote(e)?`<p>${esc(companionNote(e))}</p>`:''}${displayEventFields(e).map(([k,v])=>`<p><b>${esc(k)}:</b> ${esc(v)}</p>`).join('')}${eventGames(e).length?`<h3>More matches at this event</h3><ul>${eventGames(e).map(game=>`<li><span style="white-space:pre-line">${esc(gameDescription(game,e.sport,e.date))}</span></li>`).join('')}</ul>`:''}${e.notes?`<h3 class="spaced">My memories</h3><p>${esc(e.notes)}</p>`:''}${e.photos?.length?`<div class="bookphotos">${e.photos.map(p=>`<figure>${imageTag(p,'','Photograph')||'<p>Original photograph retained in backup.</p>'}</figure>`).join('')}</div>`:''}</article>`);bookRequest={title,range,style:bookStyle,events:entries.map(({e,heading,competition})=>({...heading,sport:e.sport,date:displayDate(e.date),meta:[groundName(e.venue),competition.name,competition.stage,statuses[e.status],matchDivision(e)==='women'?divisions.women:''].filter(Boolean).join(' · '),days:attendedDays(e).join(', '),companions:e.attendedAlone===true?'':e.companions,fields:Object.fromEntries(displayEventFields(e)),games:eventGames(e).map(game=>gameDescription(game,e.sport,e.date)),notes:e.notes,photos:e.photos||[]}))};$('bookPrint').innerHTML=`<div class="booktoolbar"><div class="row">${button('‹ Back to export','close-book','secondary')}${button('Create PDF','create-pdf','primary','id="createPdf"')}</div><div id="pdfStatus" role="status" class="muted">Create a PDF file, then save it to Files or share it. The final A4 page breaks may differ from this screen preview.</div><div class="row" id="pdfActions" hidden></div></div><div class="bookcover"><div class="eyebrow" style="color:#dfc99c">I WAS THERE</div><h1>${esc(title)}</h1><p>${esc(range)}</p><p>${es.length} sporting memories</p></div>${pages.join('')}`;document.body.classList.add('bookpreview');window.scrollTo(0,0)}
 async function createBookFile(){
