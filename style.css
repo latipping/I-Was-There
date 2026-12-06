@@ -24,6 +24,8 @@ nav{padding-left:max(4px,calc((100vw - 720px)/2),env(safe-area-inset-left, 0px))
 body.bookpreview #bookPrint{padding-top:calc(15px + env(safe-area-inset-top, 0px));padding-left:calc(15px + env(safe-area-inset-left, 0px));padding-right:calc(15px + env(safe-area-inset-right, 0px));padding-bottom:calc(15px + env(safe-area-inset-bottom, 0px))}
 .booktoolbar{top:env(safe-area-inset-top, 0px);display:grid;gap:8px}
 .booktoolbar .row[hidden],#photoZipActions[hidden]{display:none}
+#exportList .book-photo-exclusion{display:none}
+#exportList.book-photos-only .book-photo-exclusion{display:block}
 .attachment-heading{flex-wrap:nowrap}
 .attachment-actions{display:flex;align-items:center;flex-shrink:0}
 .attachment-add{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border-radius:50%;background:transparent;color:var(--green)}
