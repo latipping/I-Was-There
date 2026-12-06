@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.25', $=id=>document.getElementById(id), main=$('main');
+const VERSION='1.2.26', $=id=>document.getElementById(id), main=$('main');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -473,7 +473,7 @@ function button(label,action,cls='secondary',more=''){return `<button type="butt
 function attachmentHeading(title,label,attributes,actions=''){
  return `<div class="row between attachment-heading"><h2>${esc(title)}</h2><div class="attachment-actions">${actions}<button type="button" class="attachment-add" aria-label="${esc(label)}" ${attributes}><span aria-hidden="true">+</span></button></div></div>`;
 }
-function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;researchJob?.controller.abort();researchJob=null;if(page==='export'&&p!=='export')releasePhotoZip();page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
+function nav(p,opts={}){if(page==='add'&&dirty&&!opts.force&&!confirm('Leave this unsaved memory?'))return;if(page==='add')clearWebResearchDraft();researchJob?.controller.abort();researchJob=null;if(page==='export'&&p!=='export')releasePhotoZip();page=p;dirty=false;if(p==='add')draft=opts.draft||newEvent(opts.status);if(p==='export')exportSelection=new Set(state.events.filter(e=>matches(e,exportFilter)).map(e=>e.id));render();window.scrollTo(0,0)}
 function render(){if(mapObj){try{mapObj.remove()}catch{}mapObj=null}document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='home')home();else if(page==='archive')archive();else if(page==='add')edit();else if(page==='map')grounds();else if(page==='export')exportPage();else if(page==='settings')settings();else if(page==='detail')detail();if(storageError)main.insertAdjacentHTML('afterbegin',`<div class="notice warn">${esc(storageError)}</div>`)}
 function memoryCard(e){
  const p=eventPhoto(e),heading=memoryHeading(e),competition=competitionDetails(e);
@@ -772,7 +772,7 @@ async function commitEvent(e){for(const match of [e,...eventGames(e)])for(const 
  if(applyLocation)Object.assign(ground,{lat:pending.lat,lon:pending.lon,approx:true});
  const i=state.events.findIndex(x=>x.id===e.id);if(i>=0)state.events[i]=structuredCloneSafe(e);else state.events.push(structuredCloneSafe(e));
  try{await persist()}catch(error){if(previous)Object.assign(ground,previous);throw error}
- dirty=false;closeModal();draft=null;detailId=e.id;page='detail';render();window.scrollTo(0,0);flash('Memory saved on this device.');}
+ clearWebResearchDraft();dirty=false;closeModal();draft=null;detailId=e.id;page='detail';render();window.scrollTo(0,0);flash('Memory saved on this device.');}
 function duplicateDialog(e,ds){modal('Possible duplicate',`<p class="muted">Choose an existing record to combine the information, or keep this as a separate event. Nothing is removed without confirmation.</p>${ds.map(d=>`<div class="card"><h3>${esc(eventTitle(d.event))}</h3><p>${esc(displayDate(d.event.date))} · ${esc(statuses[d.event.status])}</p><small>${esc(d.reasons.join(', '))}</small><div class="spaced">${button('Merge into this memory','merge-draft','primary',`data-id="${esc(d.event.id)}"`)}</div></div>`).join('')}${button('Keep as a separate event','save-separate','secondary full')}`)}
 function mergeEvents(old,inc){let out=structuredCloneSafe(old),conflicts=[];
  const oldCompetition=competitionDetails(old),incomingCompetition=competitionDetails(inc);
@@ -1638,6 +1638,106 @@ function ytSearchURL(e,query=youtubeQuery(e)){
  return 'https://www.youtube.com/results?search_query='+encodeURIComponent(query);
 }
 function googleSearchURL(e){return 'https://www.google.com/search?q='+encodeURIComponent([matchQuery(e),'match result venue goalscorers'].join(' '))}
+const webResearchDraftKey='web-research-draft';
+let webResearchToken='',webResearchReturn=null,leavingForWebResearch=false;
+const standaloneApp=()=>navigator.standalone||window.matchMedia('(display-mode: standalone)').matches;
+// An installed app can relaunch in a fresh window. Ordinary tabs only resume their own draft.
+const webResearchRecovery=()=>standaloneApp()?localStorage:sessionStorage;
+function webResearchStorage(mode,operation){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('archive',mode);
+  const request=operation(tx.objectStore('archive'));
+  tx.oncomplete=()=>resolve(request.result);
+  tx.onabort=()=>reject(tx.error||Error('Could not keep this draft for web research.'));
+ });
+}
+function webResearchPosition(gameId){
+ const openGames=[...main.querySelectorAll('[data-game-card][open]')].map(card=>card.dataset.gameCard);
+ return {gameId,scroll:window.scrollY,openGames};
+}
+function keepWebResearchDraft(position){
+ const token=webResearchToken||uid();
+ const matches=[draft,...eventGames(draft)];
+ const references={
+  teams:uniq(eventTeamIds(draft)).map(id=>ref('teams',id)).filter(Boolean),
+  competitions:uniq(matches.map(match=>match.competition)).map(id=>ref('competitions',id)).filter(Boolean),
+  grounds:[ref('grounds',draft.venue)].filter(Boolean)
+ };
+ const snapshot={token,draft,dirty,position,references,attendance:attendanceInput.get(draft),ground:pendingGroundLocations.get(draft)};
+ webResearchRecovery().setItem(webResearchDraftKey,token);
+ webResearchToken=token;
+ return webResearchStorage('readwrite',store=>store.put(snapshot,webResearchDraftKey));
+}
+function clearWebResearchDraft(){
+ webResearchReturn=null;
+ if(!webResearchToken)return;
+ const token=webResearchToken;
+ webResearchToken='';
+ try{webResearchRecovery().removeItem(webResearchDraftKey)}catch(error){console.warn(error)}
+ webResearchStorage('readwrite',store=>{
+  const lookup=store.get(webResearchDraftKey);
+  lookup.onsuccess=()=>{if(lookup.result?.token===token)store.delete(webResearchDraftKey)};
+  return lookup;
+ }).catch(console.warn);
+}
+async function restoreWebResearchDraft(){
+ try{
+  const token=webResearchRecovery().getItem(webResearchDraftKey);
+  if(!token)return null;
+  const snapshot=await webResearchStorage('readonly',store=>store.get(webResearchDraftKey));
+  if(snapshot?.token!==token)return null;
+  webResearchToken=token;
+  ({draft,dirty}=snapshot);
+  page='add';
+  for(const [kind,records] of Object.entries(snapshot.references)){
+   for(const record of records)if(!ref(kind,record.id))state[kind].push(record);
+  }
+  if(snapshot.attendance!==undefined)attendanceInput.set(draft,snapshot.attendance);
+  if(snapshot.ground)pendingGroundLocations.set(draft,snapshot.ground);
+  for(const game of eventGames(draft))if(snapshot.position.openGames.includes(game.id))openGameCards.add(game);
+  return snapshot.position;
+ }catch(error){console.warn(error);return null}
+}
+function reopenWebResearch(position){
+ const panel=position.gameId?$(`game-${position.gameId}-research`):$('matchResearch');
+ const details=panel?.closest('details');
+ if(details)details.open=true;
+ requestAnimationFrame(()=>{if(page==='add')window.scrollTo(0,position.scroll)});
+}
+function returnFromWebResearch(){
+ if(document.hidden||!webResearchReturn||page!=='add')return;
+ const position=webResearchReturn;
+ webResearchReturn=null;
+ leavingForWebResearch=false;
+ edit();
+ reopenWebResearch(position);
+}
+function webResearchLink(label,match,gameId,cls){
+ return `<a class="${cls}" data-web-research data-game-id="${esc(gameId)}" href="${esc(googleSearchURL(match))}" target="${standaloneApp()?'_self':'_blank'}" rel="noopener">${label}</a>`;
+}
+async function openWebResearch(event,link){
+ if(page!=='add')return;
+ const gameId=link.dataset.gameId;
+ const match=gameId?eventGames(draft).find(game=>game.id===gameId):draft;
+ if(!match)return;
+ link.href=googleSearchURL(researchMatchInput(match));
+ const sameWindow=link.target==='_self'&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
+ if(sameWindow)event.preventDefault();
+ const current=draft,position=webResearchPosition(gameId);
+ webResearchReturn=position;
+ try{
+  await keepWebResearchDraft(position);
+  if(!sameWindow||draft!==current||page!=='add')return;
+  leavingForWebResearch=true;
+  location.assign(link.href);
+  setTimeout(()=>{leavingForWebResearch=false},2000);
+ }catch(error){
+  if(sameWindow){
+   webResearchReturn=null;
+   fail(Error('Could not keep this draft for web research. Save your memory, then try again.'));
+  }else console.warn(error);
+ }
+}
 async function requestWorker(path,body,signal){if(!cloudReady())throw Error('Set the private Worker URL and access token in Settings.');const base=cloudURL().replace(/\/api\/backup$/,'');let r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},body:JSON.stringify(body),signal});let j;try{j=await r.json()}catch{throw Error('The research service is not available ('+r.status+').')}if(!r.ok)throw Error(j.error||'Research request failed ('+r.status+').');return j}
 async function googleGemini(parts,signal){let model=config.geminiModel.trim();if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Invalid Gemini model name.');const payload={contents:[{role:'user',parts}],generationConfig:{temperature:0.1,maxOutputTokens:4096,...(!config.grounding?{responseMimeType:'application/json'}:{})},...(config.grounding?{tools:[{google_search:{}}]}:{})};if(workerResearchReady())return requestWorker('gemini',{model,payload},signal);if(!geminiKey)throw Error('Add a Gemini API key or configure server-side research in Settings.');let r=await fetch(geminiModelsURL+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':geminiKey.trim()},body:JSON.stringify(payload),signal});let data=await r.json();if(!r.ok)throw Error(data.error?.message||'Gemini returned '+r.status);return data}
 const pendingGroundLocations=new WeakMap();
@@ -1752,7 +1852,7 @@ function matchResearchControls(match,gameId=''){
  ${gemini||chatGPT?'<small>Search by team, event title, or date and ground.</small>':''}
  <div class="row spaced">${gemini?button('Search Gemini','gemini-match','primary',scope):''}${chatGPT?button('Search ChatGPT','openai-match',gemini?'secondary':'primary',scope):''}
  ${football?`<span data-men-league-search ${leagueArchiveApplies(match)?'':'hidden'}>${button('Search league archive','football-archive','secondary',scope)}</span>`:''}
- ${button('Research on web','web-match','secondary',scope)}</div>
+ ${webResearchLink('Research on web',researchMatchInput(match),gameId,'secondary')}</div>
  ${providers.length?`<p class="muted spaced">${providers.join(' ')} API usage may incur charges.</p>`:''}
  ${football?'<a class="source" href="https://www.11v11.com/" target="_blank" rel="noopener">Football archive (11v11)</a>':''}
  <div id="${gameId?`game-${esc(gameId)}-research`:'matchResearch'}" class="spaced" data-match-research></div></details>`;
@@ -1790,7 +1890,7 @@ function renderResearch(){
  };
 }
 function researchError(job,err){
- const fallback=job.photo?'':`<a class="secondary spaced" href="${esc(googleSearchURL(job.input))}" target="_blank" rel="noopener">Search the web instead</a>`;
+ const fallback=job.photo?'':webResearchLink('Search the web instead',job.input,job.match===draft?'':job.match.id,'secondary spaced');
  job.html=`<div class="notice warn" role="status">${esc(err.message||err)}</div>${fallback}`;
 }
 async function runResearch(action,lookup,match=draft,photo=null){
@@ -2108,7 +2208,7 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'plan-new':nav('add',{status:'planned'});break;
  case 'settings':nav('settings');break;
  case 'archive':nav('archive');break;
- case 'open-event':closeModal();if(page==='add'&&dirty&&!confirm('Leave this unsaved memory?'))break;detailId=id;page='detail';dirty=false;render();window.scrollTo(0,0);break;
+ case 'open-event':closeModal();if(page==='add'&&dirty&&!confirm('Leave this unsaved memory?'))break;if(page==='add')clearWebResearchDraft();detailId=id;page='detail';dirty=false;render();window.scrollTo(0,0);break;
  case 'cancel-edit':nav('archive');break;
  case 'pick':picker(kind,b.dataset.field,{division:kind==='teams'?matchDivision(draft):undefined});break;
  case 'game-add':{
@@ -2157,13 +2257,11 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'choose-companions':chooseCompanions();break;
  case 'edit-photo':photoEdit(id);break;
  case 'remove-photo':if(confirm('Remove this photograph from the draft?')){draft.photos=draft.photos.filter(x=>x.id!==id);dirty=true;photoGallery();dupHint()}break;
- case 'web-match':
  case 'gemini-match':
  case 'openai-match':
  case 'football-archive':{
   const match=b.dataset.gameId?eventGames(draft).find(game=>game.id===b.dataset.gameId):draft;
   if(!match)break;
-  if(act==='web-match')window.open(googleSearchURL(researchMatchInput(match)),'_blank','noopener');
   if(act==='gemini-match')await geminiLookup(false,match);
   if(act==='openai-match')await openaiLookup(match);
   if(act==='football-archive')await footballArchiveLookup(match);
@@ -2233,15 +2331,19 @@ async function action(act,b){const id=b.dataset.id,kind=b.dataset.kind,e=state.e
  case 'persistent':if(navigator.storage?.persist){let ok=await navigator.storage.persist();flash(ok?'Browser granted persistent storage. Keep backups too.':'Browser did not grant persistent storage. Keep backups.')}else flash('Persistent storage request not supported by this browser.');break;
  }}
 $('closeModal').onclick=closeModal;$('overlay').onclick=ev=>{if(ev.target===$('overlay'))closeModal()};document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!$('overlay').hidden)closeModal()});$('settingsBtn').onclick=()=>nav('settings');$('nav').onclick=ev=>{let b=ev.target.closest('[data-page]');if(b)nav(b.dataset.page)};
-document.addEventListener('click',async ev=>{let b=ev.target.closest('[data-act]');if(!b)return;if(b.dataset.act.startsWith('picker-'))return;try{await action(b.dataset.act,b)}catch(err){fail(err)}});
-window.addEventListener('online',()=>{if(state){scheduleAuto()}if(page==='map'&&!mapObj)grounds()});window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
+document.addEventListener('click',async ev=>{const link=ev.target.closest('[data-web-research]');if(link){await openWebResearch(ev,link);return}let b=ev.target.closest('[data-act]');if(!b)return;if(b.dataset.act.startsWith('picker-'))return;try{await action(b.dataset.act,b)}catch(err){fail(err)}});
+window.addEventListener('online',()=>{if(state){scheduleAuto()}if(page==='map'&&!mapObj)grounds()});window.addEventListener('beforeunload',ev=>{if(dirty&&!leavingForWebResearch){ev.preventDefault();ev.returnValue=''}});
+window.addEventListener('pageshow',returnFromWebResearch);
+document.addEventListener('visibilitychange',returnFromWebResearch);
 async function start(){
  const launch=$('launch');
  if(launch)launch.setAttribute('data-opening','');
  try{
   db=await openDB();
   state=await loadCollection();
+  const returnPosition=await restoreWebResearchDraft();
   render();
+  if(returnPosition)reopenWebResearch(returnPosition);
   scheduleAuto();
   if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(console.warn);
  }catch(err){
